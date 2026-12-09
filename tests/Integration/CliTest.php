@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ErickComp\DeclarativeDatabaseMigrations\Tests\Integration;
 
 use ErickComp\DeclarativeDatabaseMigrations\Console\ApplyCommand;
+use ErickComp\DeclarativeDatabaseMigrations\Console\DumpCommand;
 use ErickComp\DeclarativeDatabaseMigrations\Console\HistoryCommand;
 use ErickComp\DeclarativeDatabaseMigrations\Console\PlanCommand;
 use ErickComp\DeclarativeDatabaseMigrations\Execution\StalePlan;
@@ -68,7 +69,7 @@ final class CliTest extends IntegrationTestCase
     private function command(string $command, array $input): CommandTester
     {
         $application = new Application();
-        $application->addCommands([new PlanCommand(), new ApplyCommand(), new HistoryCommand()]);
+        $application->addCommands([new PlanCommand(), new ApplyCommand(), new HistoryCommand(), new DumpCommand()]);
         $application->setAutoExit(false);
 
         $tester = new CommandTester($application->find($command));
@@ -116,5 +117,54 @@ final class CliTest extends IntegrationTestCase
         self::assertSame(PlanCommand::EXIT_CHANGES, $this->command('plan', ['--exit-code' => true])->getStatusCode());
         self::assertSame(0, $this->command('apply', ['--force' => true])->getStatusCode());
         self::assertSame(0, $this->command('plan', ['--exit-code' => true])->getStatusCode());
+    }
+
+    public function testDumpWritesTheUndeclaredTablesAndAFamily(): void
+    {
+        foreach (['log_2025', 'log_2026'] as $table) {
+            $this->connection->executeStatement(sprintf('CREATE TABLE %s (id INTEGER NOT NULL PRIMARY KEY, message VARCHAR(200) NOT NULL)', $table));
+        }
+
+        $this->connection->executeStatement('CREATE TABLE notes (id INTEGER NOT NULL PRIMARY KEY, body VARCHAR(200) NULL)');
+
+        $dump = $this->command('dump', []);
+
+        self::assertSame(0, $dump->getStatusCode(), $dump->getDisplay());
+        self::assertStringContainsString('suggested family "log", pattern log_{year}', $dump->getDisplay());
+        self::assertStringContainsString('shows no changes', $dump->getDisplay());
+        self::assertFileExists($this->dir . '/schema/log.php');
+        self::assertFileExists($this->dir . '/schema/notes.php');
+
+        // tags is declared (not created yet): the plan only creates it.
+        $plan = $this->command('plan', []);
+        self::assertStringContainsString('create table tags', $plan->getDisplay());
+        self::assertStringNotContainsString('notes', $plan->getDisplay());
+        self::assertStringNotContainsString('log_', $plan->getDisplay());
+
+        self::assertStringContainsString('Nothing to dump', $this->command('dump', [])->getDisplay());
+    }
+
+    public function testDumpDoesNotOverwriteFilesWithoutForce(): void
+    {
+        $this->connection->executeStatement('CREATE TABLE notes (id INTEGER NOT NULL PRIMARY KEY, body VARCHAR(200) NULL)');
+        file_put_contents($this->dir . '/schema/notes.php', "<?php\nreturn static function (\$s): void {};\n");
+
+        $refused = $this->command('dump', []);
+        self::assertSame(1, $refused->getStatusCode());
+        self::assertStringContainsString('already exist', $refused->getDisplay());
+        self::assertStringNotContainsString('table(', (string) file_get_contents($this->dir . '/schema/notes.php'));
+
+        self::assertSame(0, $this->command('dump', ['--force' => true])->getStatusCode());
+        self::assertStringContainsString("\$s->table('notes'", (string) file_get_contents($this->dir . '/schema/notes.php'));
+    }
+
+    public function testDumpDryRunWritesNothing(): void
+    {
+        $this->connection->executeStatement('CREATE TABLE notes (id INTEGER NOT NULL PRIMARY KEY, body VARCHAR(200) NULL)');
+
+        $dump = $this->command('dump', ['--dry-run' => true, '--tables' => 'notes']);
+
+        self::assertStringContainsString("\$s->table('notes'", $dump->getDisplay());
+        self::assertFileDoesNotExist($this->dir . '/schema/notes.php');
     }
 }
