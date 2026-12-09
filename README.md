@@ -30,7 +30,7 @@ PHP 8.4+, Doctrine DBAL 4.3+ and the PDO driver of your database.
         { "type": "vcs", "url": "https://github.com/erickcomp/php-declarative-database-migrations" }
     ],
     "require": {
-        "erickcomp/php-declarative-database-migrations": "dev-main"
+        "erickcomp/php-declarative-database-migrations": "dev-master"
     }
 }
 ```
