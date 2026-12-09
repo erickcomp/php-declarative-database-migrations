@@ -7,7 +7,6 @@ namespace ErickComp\DeclarativeDatabaseMigrations\Console;
 use ErickComp\DeclarativeDatabaseMigrations\Definition\Database;
 use ErickComp\DeclarativeDatabaseMigrations\Dump\Dumper;
 use ErickComp\DeclarativeDatabaseMigrations\Dump\DumpOptions;
-use ErickComp\DeclarativeDatabaseMigrations\Dump\DumpResult;
 use ErickComp\DeclarativeDatabaseMigrations\Loader\DefinitionLoader;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -56,88 +55,36 @@ final class DumpCommand extends Command
             return Command::SUCCESS;
         }
 
+        $display = static function (string $path): string {
+            $cwd = getcwd();
+
+            return $cwd !== false && str_starts_with($path, $cwd . '/') ? substr($path, strlen($cwd) + 1) : $path;
+        };
+
         if ($input->getOption('dry-run')) {
             foreach ($result->files as $name => $code) {
-                $output->writeln(sprintf('<comment>// %s</comment>', self::path($directory, $name)));
-                $output->writeln($code);
+                $output->writeln(sprintf('<comment>// %s</comment>', $display(rtrim($directory, '/\\') . '/' . $name)));
+                $output->writeln($code, OutputInterface::OUTPUT_RAW);
+            }
+        } else {
+            $taken = $result->existingFiles($directory);
+
+            if ($taken !== [] && ! $input->getOption('force')) {
+                $output->writeln(sprintf(
+                    '<error>These files already exist: %s. Nothing was written; use --force to overwrite them.</error>',
+                    implode(', ', $taken),
+                ));
+
+                return Command::FAILURE;
             }
 
-            $this->report($result, $directory, $output);
-
-            return Command::SUCCESS;
+            $result->write($directory);
         }
 
-        $taken = array_values(array_filter(
-            array_keys($result->files),
-            static fn (string $name): bool => file_exists($directory . DIRECTORY_SEPARATOR . $name),
-        ));
-
-        if ($taken !== [] && ! $input->getOption('force')) {
-            $output->writeln(sprintf(
-                '<error>These files already exist: %s. Nothing was written; use --force to overwrite them.</error>',
-                implode(', ', array_map(static fn (string $n): string => self::path($directory, $n), $taken)),
-            ));
-
-            return Command::FAILURE;
+        foreach ($result->summary($directory, $display) as $line) {
+            $output->writeln($line, OutputInterface::OUTPUT_RAW);
         }
-
-        if (! is_dir($directory) && ! mkdir($directory, 0o777, true) && ! is_dir($directory)) {
-            $output->writeln(sprintf('<error>Cannot create directory %s.</error>', $directory));
-
-            return Command::FAILURE;
-        }
-
-        foreach ($result->files as $name => $code) {
-            file_put_contents($directory . DIRECTORY_SEPARATOR . $name, $code);
-        }
-
-        $this->report($result, $directory, $output);
 
         return Command::SUCCESS;
-    }
-
-    private function report(DumpResult $result, string $directory, OutputInterface $output): void
-    {
-        $count = array_sum(array_map(count(...), $result->contents));
-        $output->writeln(sprintf('Read %d table%s.', $count, $count === 1 ? '' : 's'));
-
-        foreach ($result->contents as $name => $tables) {
-            $family = $result->families[$name] ?? null;
-
-            $output->writeln(sprintf(
-                '  %-40s -> %s%s',
-                implode(', ', $tables),
-                self::path($directory, $name),
-                $family === null ? '' : sprintf('  (suggested family "%s", pattern %s)', $family->name, $family->pattern->pattern),
-            ));
-        }
-
-        if ($result->notices !== []) {
-            $output->writeln('Notices:');
-
-            foreach ($result->notices as $notice) {
-                $output->writeln('  - ' . $notice);
-            }
-        }
-
-        if ($result->differences !== []) {
-            $output->writeln('<comment>The files do not reproduce everything; a plan would still do:</comment>');
-
-            foreach ($result->differences as $difference) {
-                $output->writeln('  - ' . $difference);
-            }
-
-            return;
-        }
-
-        $output->writeln('A plan with these files shows no changes. Review them, then run "ddm plan".');
-    }
-
-    private static function path(string $directory, string $name): string
-    {
-        $path = rtrim($directory, '/\\') . '/' . $name;
-        $cwd  = getcwd();
-
-        return $cwd !== false && str_starts_with($path, $cwd . '/') ? substr($path, strlen($cwd) + 1) : $path;
     }
 }

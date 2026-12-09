@@ -193,7 +193,7 @@ Read 4 tables.
 Notices:
   - log_2027 does not exist: ensureAhead(0) keeps the plan empty; use ensureAhead(1) to create it on the next apply.
   - log_2024 differs from the template (missing column: context). Frozen in the definition.
-A plan with these files shows no changes. Review them, then run "ddm plan".
+A plan with these files shows no changes. Review them before committing.
 ```
 
 ```php
