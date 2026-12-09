@@ -670,7 +670,8 @@ final class Planner
         return $sorted;
     }
 
-    private static function describe(TableDiff $diff): string
+    /** @internal Also used by schema-from-db to report what it could not reproduce. */
+    public static function describe(TableDiff $diff): string
     {
         $parts = [];
 

@@ -18,7 +18,7 @@ final readonly class NameMatcher
     private array $columnRegexes;
 
     /** @param list<string> $patterns */
-    public function __construct(array $patterns)
+    public function __construct(public array $patterns)
     {
         $tables  = [];
         $columns = [];

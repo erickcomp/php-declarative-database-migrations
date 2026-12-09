@@ -7,6 +7,7 @@ namespace ErickComp\DeclarativeDatabaseMigrations\Tests\Integration;
 use ErickComp\DeclarativeDatabaseMigrations\Console\ApplyCommand;
 use ErickComp\DeclarativeDatabaseMigrations\Console\HistoryCommand;
 use ErickComp\DeclarativeDatabaseMigrations\Console\PlanCommand;
+use ErickComp\DeclarativeDatabaseMigrations\Console\SchemaFromDbCommand;
 use ErickComp\DeclarativeDatabaseMigrations\Execution\StalePlan;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Tester\CommandTester;
@@ -68,7 +69,7 @@ final class CliTest extends IntegrationTestCase
     private function command(string $command, array $input): CommandTester
     {
         $application = new Application();
-        $application->addCommands([new PlanCommand(), new ApplyCommand(), new HistoryCommand()]);
+        $application->addCommands([new PlanCommand(), new ApplyCommand(), new HistoryCommand(), new SchemaFromDbCommand()]);
         $application->setAutoExit(false);
 
         $tester = new CommandTester($application->find($command));
@@ -116,5 +117,54 @@ final class CliTest extends IntegrationTestCase
         self::assertSame(PlanCommand::EXIT_CHANGES, $this->command('plan', ['--exit-code' => true])->getStatusCode());
         self::assertSame(0, $this->command('apply', ['--force' => true])->getStatusCode());
         self::assertSame(0, $this->command('plan', ['--exit-code' => true])->getStatusCode());
+    }
+
+    public function testSchemaFromDbWritesTheUndeclaredTablesAndAFamily(): void
+    {
+        foreach (['log_2025', 'log_2026'] as $table) {
+            $this->connection->executeStatement(sprintf('CREATE TABLE %s (id INTEGER NOT NULL PRIMARY KEY, message VARCHAR(200) NOT NULL)', $table));
+        }
+
+        $this->connection->executeStatement('CREATE TABLE notes (id INTEGER NOT NULL PRIMARY KEY, body VARCHAR(200) NULL)');
+
+        $generate = $this->command('schema-from-db', []);
+
+        self::assertSame(0, $generate->getStatusCode(), $generate->getDisplay());
+        self::assertStringContainsString('suggested family "log", pattern log_{year}', $generate->getDisplay());
+        self::assertStringContainsString('shows no changes', $generate->getDisplay());
+        self::assertFileExists($this->dir . '/schema/log.php');
+        self::assertFileExists($this->dir . '/schema/notes.php');
+
+        // tags is declared (not created yet): the plan only creates it.
+        $plan = $this->command('plan', []);
+        self::assertStringContainsString('create table tags', $plan->getDisplay());
+        self::assertStringNotContainsString('notes', $plan->getDisplay());
+        self::assertStringNotContainsString('log_', $plan->getDisplay());
+
+        self::assertStringContainsString('Nothing to generate', $this->command('schema-from-db', [])->getDisplay());
+    }
+
+    public function testSchemaFromDbDoesNotOverwriteFilesWithoutForce(): void
+    {
+        $this->connection->executeStatement('CREATE TABLE notes (id INTEGER NOT NULL PRIMARY KEY, body VARCHAR(200) NULL)');
+        file_put_contents($this->dir . '/schema/notes.php', "<?php\nreturn static function (\$s): void {};\n");
+
+        $refused = $this->command('schema-from-db', []);
+        self::assertSame(1, $refused->getStatusCode());
+        self::assertStringContainsString('already exist', $refused->getDisplay());
+        self::assertStringNotContainsString('table(', (string) file_get_contents($this->dir . '/schema/notes.php'));
+
+        self::assertSame(0, $this->command('schema-from-db', ['--force' => true])->getStatusCode());
+        self::assertStringContainsString("\$s->table('notes'", (string) file_get_contents($this->dir . '/schema/notes.php'));
+    }
+
+    public function testSchemaFromDbDryRunWritesNothing(): void
+    {
+        $this->connection->executeStatement('CREATE TABLE notes (id INTEGER NOT NULL PRIMARY KEY, body VARCHAR(200) NULL)');
+
+        $generate = $this->command('schema-from-db', ['--dry-run' => true, '--tables' => 'notes']);
+
+        self::assertStringContainsString("\$s->table('notes'", $generate->getDisplay());
+        self::assertFileDoesNotExist($this->dir . '/schema/notes.php');
     }
 }
