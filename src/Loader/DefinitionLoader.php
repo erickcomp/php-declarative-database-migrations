@@ -43,6 +43,30 @@ final class DefinitionLoader
         return $database;
     }
 
+    /**
+     * A hash of the definition files (names relative to their path, and contents), stored
+     * in the state table and in saved plans to tell which definition produced a plan.
+     *
+     * @param list<string> $paths
+     */
+    public function fingerprint(array $paths): string
+    {
+        $context = hash_init('sha256');
+
+        foreach ($paths as $path) {
+            $base = is_dir($path) ? rtrim($path, '/\\') . DIRECTORY_SEPARATOR : '';
+
+            foreach ($this->filesIn($path) as $file) {
+                $name = $base !== '' && str_starts_with($file, $base) ? substr($file, strlen($base)) : basename($file);
+                $code = (string) file_get_contents($file);
+
+                hash_update($context, str_replace('\\', '/', $name) . "\0" . strlen($code) . "\0" . $code);
+            }
+        }
+
+        return hash_final($context);
+    }
+
     /** @return list<string> */
     private function filesIn(string $path): array
     {

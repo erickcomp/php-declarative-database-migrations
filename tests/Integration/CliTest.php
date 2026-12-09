@@ -1,0 +1,120 @@
+<?php
+
+declare(strict_types=1);
+
+namespace ErickComp\DeclarativeDatabaseMigrations\Tests\Integration;
+
+use ErickComp\DeclarativeDatabaseMigrations\Console\ApplyCommand;
+use ErickComp\DeclarativeDatabaseMigrations\Console\HistoryCommand;
+use ErickComp\DeclarativeDatabaseMigrations\Console\PlanCommand;
+use ErickComp\DeclarativeDatabaseMigrations\Execution\StalePlan;
+use Symfony\Component\Console\Application;
+use Symfony\Component\Console\Tester\CommandTester;
+
+final class CliTest extends IntegrationTestCase
+{
+    private string $dir;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->dir = sys_get_temp_dir() . '/ddm-cli-' . bin2hex(random_bytes(4));
+        mkdir($this->dir . '/schema', 0o777, true);
+
+        $GLOBALS['ddm_cli_test_connection'] = $this->connection;
+
+        file_put_contents($this->dir . '/ddm.php', <<<'PHP'
+            <?php
+            return [
+                'connection' => static fn () => $GLOBALS['ddm_cli_test_connection'],
+                'paths'      => ['schema'],
+            ];
+            PHP);
+
+        $this->writeSchema("\$t->id();\n\$t->string('name', 80);");
+    }
+
+    protected function tearDown(): void
+    {
+        foreach (glob($this->dir . '/{,schema/}*', GLOB_BRACE) ?: [] as $file) {
+            if (is_file($file)) {
+                unlink($file);
+            }
+        }
+
+        @rmdir($this->dir . '/schema');
+        @rmdir($this->dir);
+        unset($GLOBALS['ddm_cli_test_connection']);
+
+        parent::tearDown();
+    }
+
+    private function writeSchema(string $columns): void
+    {
+        file_put_contents($this->dir . '/schema/tags.php', <<<PHP
+            <?php
+            use ErickComp\\DeclarativeDatabaseMigrations\\Definition\\{Database, Table};
+
+            return static function (Database \$s): void {
+                \$s->table('tags', static function (Table \$t): void {
+                    {$columns}
+                });
+            };
+            PHP);
+    }
+
+    /** @param array<string, mixed> $input */
+    private function command(string $command, array $input): CommandTester
+    {
+        $application = new Application();
+        $application->addCommands([new PlanCommand(), new ApplyCommand(), new HistoryCommand()]);
+        $application->setAutoExit(false);
+
+        $tester = new CommandTester($application->find($command));
+        $tester->execute(['--config' => $this->dir . '/ddm.php', ...$input], ['interactive' => false]);
+
+        return $tester;
+    }
+
+    public function testPlanOutThenApplyTheFile(): void
+    {
+        $file = $this->dir . '/plan.json';
+
+        $plan = $this->command('plan', ['--out' => $file]);
+        self::assertSame(0, $plan->getStatusCode());
+        self::assertStringContainsString('create table tags', $plan->getDisplay());
+        self::assertFileExists($file);
+
+        $json = json_decode((string) file_get_contents($file), true);
+        self::assertSame('create table tags', $json['steps'][0]['description']);
+        self::assertIsString($json['definition_hash']);
+
+        $apply = $this->command('apply', ['plan' => $file]);
+        self::assertSame(0, $apply->getStatusCode(), $apply->getDisplay());
+        self::assertStringContainsString('still valid', $apply->getDisplay());
+        self::assertContains('tags', $this->tableNames());
+
+        $history = $this->command('history', []);
+        self::assertStringContainsString('applied', $history->getDisplay());
+        self::assertStringContainsString('saved', $history->getDisplay());
+    }
+
+    public function testApplyRefusesAStaleFile(): void
+    {
+        $file = $this->dir . '/plan.json';
+        $this->command('plan', ['--out' => $file]);
+
+        $this->writeSchema("\$t->id();\n\$t->string('name', 120);");
+
+        $this->expectException(StalePlan::class);
+        $this->command('apply', ['plan' => $file]);
+    }
+
+    public function testLiveApplyAndExitCode(): void
+    {
+        self::assertSame(PlanCommand::EXIT_CHANGES, $this->command('plan', ['--exit-code' => true])->getStatusCode());
+        self::assertSame(0, $this->command('apply', ['--force' => true])->getStatusCode());
+        self::assertSame(0, $this->command('plan', ['--exit-code' => true])->getStatusCode());
+    }
+}

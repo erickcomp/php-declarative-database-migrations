@@ -22,13 +22,46 @@ final readonly class Executor
     {
     }
 
-    /** @param (Closure(Step): void)|null $onStep called before each step */
-    public function apply(Plan $plan, bool $allowDestructive = false, ?Closure $onStep = null): void
+    /**
+     * @param (Closure(Step): void)|null      $onStep    called before each step
+     * @param (Closure(Step, int): void)|null $afterStep called after each step, with the number of steps done so far
+     */
+    public function apply(Plan $plan, bool $allowDestructive = false, ?Closure $onStep = null, ?Closure $afterStep = null): void
     {
         if ($plan->isEmpty()) {
             return;
         }
 
+        self::assertAllowed($plan, $allowDestructive);
+
+        $run = function () use ($plan, $onStep, $afterStep): void {
+            foreach ($plan->steps as $i => $step) {
+                if ($onStep !== null) {
+                    $onStep($step);
+                }
+
+                $this->runStep($step);
+
+                if ($afterStep !== null) {
+                    $afterStep($step, $i + 1);
+                }
+            }
+        };
+
+        if (! $this->runsInOneTransaction()) {
+            $run();
+
+            return;
+        }
+
+        $this->connection->transactional($run);
+    }
+
+    /**
+     * @throws DestructiveStepsNotAllowed when the plan has destructive steps and they are not allowed
+     */
+    public static function assertAllowed(Plan $plan, bool $allowDestructive): void
+    {
         if ($plan->hasDestructiveSteps() && ! $allowDestructive) {
             $destructive = array_values(array_filter($plan->steps, static fn (Step $s): bool => $s->destructive));
 
@@ -38,24 +71,12 @@ final readonly class Executor
                 implode("\n - ", array_map(static fn (Step $s): string => $s->description, $destructive)),
             ));
         }
+    }
 
-        $run = function () use ($plan, $onStep): void {
-            foreach ($plan->steps as $step) {
-                if ($onStep !== null) {
-                    $onStep($step);
-                }
-
-                $this->runStep($step);
-            }
-        };
-
-        if ($this->connection->getDatabasePlatform() instanceof AbstractMySQLPlatform) {
-            $run();
-
-            return;
-        }
-
-        $this->connection->transactional($run);
+    /** Whether the whole plan runs in one transaction (false on MySQL and MariaDB). */
+    public function runsInOneTransaction(): bool
+    {
+        return ! $this->connection->getDatabasePlatform() instanceof AbstractMySQLPlatform;
     }
 
     private function runStep(Step $step): void
