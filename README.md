@@ -153,6 +153,8 @@ return [
         'indexes'      => 'prune',
         'foreign_keys' => 'prune',
     ],
+    'state_table'  => 'ddm_schema_state',      // default; always ignored by the planner
+    'lock_timeout' => 60,                      // seconds an apply waits for another one
 ];
 ```
 
@@ -160,27 +162,85 @@ return [
 vendor/bin/ddm plan                        # show the plan
 vendor/bin/ddm plan --sql                  # only the SQL
 vendor/bin/ddm plan --exit-code            # exit 2 when there are changes (CI drift check)
+vendor/bin/ddm plan --out plan.json        # save the plan to review and apply later
 vendor/bin/ddm apply                       # asks for confirmation
 vendor/bin/ddm apply --force --allow-destructive
+vendor/bin/ddm apply plan.json             # run a saved plan, only if it is still valid
+vendor/bin/ddm history                     # latest applies, from the state table
 ```
 
 The CLI also works in projects that are not on Laravel, such as CodeIgniter 3 applications.
+
+## Saved plans
+
+`plan --out plan.json` writes the plan to a file: every step with its SQL, a hash of the steps,
+a hash of the database structure it was planned against and a hash of the definition files.
+Review it (or attach it to the pull request), then run exactly that with `apply plan.json`.
+
+Before running anything, `apply plan.json` plans again and refuses, changing nothing, when:
+
+- the structure of the managed tables changed since the plan was made (columns, indexes,
+  foreign keys; ignored tables and columns do not count);
+- planning now gives different steps: the definition changed, rows arrived and an added
+  NOT NULL column now needs a backfill, or a new year needs a new family instance;
+- the file was edited (the steps no longer match their hash), or it was made for another
+  kind of database.
+
+The definition files are still needed at apply time: PHP backfill callbacks and statements that
+depend on the live table (SQL Server default constraints) are rebuilt from them, and the check
+above guarantees they are the ones that were reviewed. `--allow-destructive` is still required
+for destructive steps.
+
+## State table and apply lock
+
+Every `apply` that changes something is recorded in `ddm_schema_state` (created on the first
+apply, name set by `state_table`): status (`running`, `applied`, `failed`), whether it came from
+a saved plan, the steps with their SQL, how many ran, the error, the hashes of the definition
+and of the database before and after, start time, duration, and `user@host`. `ddm history`
+lists it. The planner never reads this table: the diff is always against the live database.
+
+On MySQL and MariaDB, where each DDL commits on its own, the number of steps done is updated
+after every step, so a failed run shows where it stopped; planning again continues from there.
+On the other databases a failure rolls everything back and the run is recorded as failed with
+no steps done.
+
+Two applies never run at the same time on the same database. `apply` takes a lock before
+planning, so a deploy that waited plans against what the other one left. The lock belongs to
+the database session (it goes away if the process dies): `GET_LOCK()` on MySQL and MariaDB,
+an advisory lock on PostgreSQL, `sp_getapplock` on SQL Server, and `flock()` on a
+`<database>.ddm-lock` file next to a SQLite database. After `lock_timeout` seconds the apply
+gives up and changes nothing.
 
 ## Using it from PHP
 
 ```php
 use ErickComp\DeclarativeDatabaseMigrations\Config\Config;
-use ErickComp\DeclarativeDatabaseMigrations\Execution\Executor;
+use ErickComp\DeclarativeDatabaseMigrations\Execution\Migrator;
 use ErickComp\DeclarativeDatabaseMigrations\Loader\DefinitionLoader;
-use ErickComp\DeclarativeDatabaseMigrations\Plan\Planner;
+use ErickComp\DeclarativeDatabaseMigrations\Plan\Plan;
+use ErickComp\DeclarativeDatabaseMigrations\Plan\SavedPlan;
 
 $config   = new Config(paths: [__DIR__ . '/database/schema'], ignore: ['migrations']);
 $database = (new DefinitionLoader())->load($config->paths);
-$plan     = (new Planner($connection, $config))->plan($database);
+$migrator = new Migrator($connection, $config);
 
-echo $plan->toText();
-(new Executor($connection))->apply($plan, allowDestructive: false);
+echo $migrator->plan($database)->toText();
+
+// Lock, plan, review, apply, record in the state table.
+$migrator->apply($database, allowDestructive: false, review: function (Plan $plan): bool {
+    echo $plan->toText();
+
+    return true;                                       // false cancels
+});
+
+// Saved plans
+SavedPlan::fromPlan($migrator->plan($database), $connection)->write('plan.json');
+$migrator->applySaved(SavedPlan::read('plan.json'), $database);
+
+$migrator->state()->history();                         // list<StateRecord>, newest first
 ```
+
+`Planner` and `Executor` are still available on their own, without lock or state table.
 
 ## How apply runs
 
@@ -188,7 +248,7 @@ Steps run in phases: renames, new tables, additive changes, backfills, finalizat
 (NOT NULL, temporary defaults removed), column drops, table drops. On PostgreSQL, SQLite and
 SQL Server the whole plan runs in one transaction. MySQL and MariaDB commit every DDL statement,
 so steps run one by one; backfills only touch rows that are still NULL, and planning again after
-a failure continues from where the database stands.
+a failure continues from where the database stands. See [State table and apply lock](#state-table-and-apply-lock).
 
 ## Development
 
@@ -206,7 +266,6 @@ The main property every integration test checks: right after `apply`, a new plan
 
 ## Roadmap
 
-- Schema state table, apply lock and saved plans (`plan --out`, `apply plan.json`)
 - `dump`: generate definition files from an existing database, suggesting families
 - DBML input
 - Data patches (one-off PHP classes run once)

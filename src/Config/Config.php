@@ -9,6 +9,7 @@ use ErickComp\DeclarativeDatabaseMigrations\Definition\DefinitionException;
 final readonly class Config
 {
     public const string DEFAULT_STATE_TABLE = 'ddm_schema_state';
+    public const int DEFAULT_LOCK_TIMEOUT   = 60;
 
     public NameMatcher $ignore;
 
@@ -24,6 +25,8 @@ final readonly class Config
         public UndeclaredPolicy $undeclaredIndexes = UndeclaredPolicy::Prune,
         public UndeclaredPolicy $undeclaredForeignKeys = UndeclaredPolicy::Prune,
         public string $stateTable = self::DEFAULT_STATE_TABLE,
+        /** Seconds apply waits for another apply on the same database to finish. */
+        public int $lockTimeout = self::DEFAULT_LOCK_TIMEOUT,
     ) {
         $this->ignore = new NameMatcher([...$ignore, $stateTable]);
     }
@@ -31,7 +34,8 @@ final readonly class Config
     /**
      * Builds the configuration from an array, as returned by a config file:
      *
-     *     ['paths' => [...], 'ignore' => [...], 'undeclared' => ['tables' => 'report', ...]]
+     *     ['paths' => [...], 'ignore' => [...], 'undeclared' => ['tables' => 'report', ...],
+     *      'state_table' => 'ddm_schema_state', 'lock_timeout' => 60]
      *
      * @param array<string, mixed> $config
      */
@@ -66,6 +70,7 @@ final readonly class Config
             undeclaredIndexes: $policy('indexes', UndeclaredPolicy::Prune),
             undeclaredForeignKeys: $policy('foreign_keys', UndeclaredPolicy::Prune),
             stateTable: (string) ($config['state_table'] ?? self::DEFAULT_STATE_TABLE),
+            lockTimeout: (int) ($config['lock_timeout'] ?? self::DEFAULT_LOCK_TIMEOUT),
         );
     }
 }

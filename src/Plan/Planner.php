@@ -77,6 +77,8 @@ final class Planner
             }
         }
 
+        $schemaHash = SchemaFingerprint::of($current, $this->config->ignore);
+
         $steps    = [];
         $warnings = [];
         $notices  = [];
@@ -231,7 +233,7 @@ final class Planner
             throw PlanningException::withProblems($problems);
         }
 
-        return new Plan($steps, $warnings, $notices);
+        return new Plan($steps, $warnings, $notices, $schemaHash);
     }
 
     private function planTable(Table $definition, string $name, DbalTable $current): TablePlan

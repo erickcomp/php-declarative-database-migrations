@@ -32,6 +32,26 @@ final readonly class Step
     ) {
     }
 
+    /**
+     * The step as plain data, as written to saved plans.
+     *
+     * @return array{phase: string, table: string, description: string, sql: list<string>, params: list<list<mixed>>, types: list<list<string>>, destructive: bool, blocking: bool, data_operation: bool}
+     */
+    public function toArray(): array
+    {
+        return [
+            'phase'          => $this->phase->label(),
+            'table'          => $this->table,
+            'description'    => $this->description,
+            'sql'            => $this->sql,
+            'params'         => $this->params,
+            'types'          => $this->types,
+            'destructive'    => $this->destructive,
+            'blocking'       => $this->blocking,
+            'data_operation' => $this->action !== null,
+        ];
+    }
+
     public function risk(): string
     {
         return match (true) {

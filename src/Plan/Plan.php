@@ -16,12 +16,14 @@ final readonly class Plan
     /**
      * @param list<Step>   $steps
      * @param list<string> $warnings things that probably need attention (undeclared objects)
-     * @param list<string> $notices  informational (family instances left as they are)
+     * @param list<string> $notices    informational (family instances left as they are)
+     * @param string|null  $schemaHash {@see SchemaFingerprint} of the database the plan was made from
      */
     public function __construct(
         array $steps,
         public array $warnings = [],
         public array $notices = [],
+        public ?string $schemaHash = null,
     ) {
         usort($steps, static fn (Step $a, Step $b): int => $a->phase->value <=> $b->phase->value);
 
@@ -31,6 +33,18 @@ final readonly class Plan
     public function isEmpty(): bool
     {
         return $this->steps === [];
+    }
+
+    /**
+     * Identifies the plan by what it does: two plans with the same hash run the same
+     * statements on the same tables, in the same order.
+     */
+    public function hash(): string
+    {
+        return hash('sha256', json_encode(
+            array_map(static fn (Step $step): array => $step->toArray(), $this->steps),
+            JSON_THROW_ON_ERROR | JSON_PRESERVE_ZERO_FRACTION,
+        ));
     }
 
     public function hasDestructiveSteps(): bool
