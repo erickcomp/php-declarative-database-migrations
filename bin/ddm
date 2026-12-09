@@ -1,0 +1,19 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+use ErickComp\DeclarativeDatabaseMigrations\Console\ApplyCommand;
+use ErickComp\DeclarativeDatabaseMigrations\Console\PlanCommand;
+use Symfony\Component\Console\Application;
+
+foreach ([__DIR__ . '/../../../autoload.php', __DIR__ . '/../vendor/autoload.php'] as $autoload) {
+    if (is_file($autoload)) {
+        require $autoload;
+        break;
+    }
+}
+
+$application = new Application('Declarative Database Migrations');
+$application->addCommands([new PlanCommand(), new ApplyCommand()]);
+$application->run();

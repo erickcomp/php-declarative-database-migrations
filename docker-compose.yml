@@ -1,0 +1,41 @@
+# Databases for the integration tests. Start one or all of them, then run, for example:
+#
+#   docker compose up -d mysql
+#   DDM_TEST_DATABASE_URL=mysql://root:secret@127.0.0.1:3306/ddm php tests/wait-for-database.php
+#   DDM_TEST_DATABASE_URL=mysql://root:secret@127.0.0.1:3306/ddm vendor/bin/phpunit
+#
+# URLs:
+#   mysql://root:secret@127.0.0.1:3306/ddm
+#   mysql://root:secret@127.0.0.1:3307/ddm          (MariaDB)
+#   pgsql://postgres:secret@127.0.0.1:5432/ddm
+#   sqlsrv://sa:Secret_123!@127.0.0.1:1433/ddm      (wait-for-database.php creates the database)
+#   (unset)                                         SQLite in memory
+
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: secret
+      MYSQL_DATABASE: ddm
+    ports: ["3306:3306"]
+
+  mariadb:
+    image: mariadb:11.4
+    environment:
+      MARIADB_ROOT_PASSWORD: secret
+      MARIADB_DATABASE: ddm
+    ports: ["3307:3306"]
+
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_PASSWORD: secret
+      POSTGRES_DB: ddm
+    ports: ["5432:5432"]
+
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "Secret_123!"
+    ports: ["1433:1433"]

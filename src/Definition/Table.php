@@ -1,0 +1,356 @@
+<?php
+
+declare(strict_types=1);
+
+namespace ErickComp\DeclarativeDatabaseMigrations\Definition;
+
+/**
+ * A declared table, with a Laravel Blueprint-like API.
+ */
+final class Table
+{
+    /** @var array<string, Column> keyed by lower-cased name */
+    private array $columns = [];
+    /** @var list<Index> */
+    public private(set) array $indexes = [];
+    /** @var list<ForeignKey> */
+    public private(set) array $foreignKeys = [];
+    /** @var list<string>|null */
+    public private(set) ?array $primaryKey = null;
+    /** @var array<string, true> keyed by lower-cased name */
+    private array $droppedColumns = [];
+    public private(set) ?string $renamedFrom = null;
+    public private(set) ?string $comment = null;
+    /** @var array<string, array<string, mixed>> platform family => options */
+    public private(set) array $platformOptions = [];
+
+    public function __construct(public readonly string $name)
+    {
+        if ($name === '') {
+            throw new DefinitionException('A table needs a name.');
+        }
+    }
+
+    // ---------------------------------------------------------------- columns
+
+    public function column(string $name, string $type): Column
+    {
+        $key = strtolower($name);
+
+        if (isset($this->columns[$key])) {
+            throw new DefinitionException(sprintf('Column "%s.%s" is declared twice.', $this->name, $name));
+        }
+
+        if (isset($this->droppedColumns[$key])) {
+            throw new DefinitionException(sprintf('Column "%s.%s" is both declared and dropped.', $this->name, $name));
+        }
+
+        return $this->columns[$key] = new Column($this, $name, $type);
+    }
+
+    /** Auto-increment unsigned bigint primary key. */
+    public function id(string $name = 'id'): Column
+    {
+        $column = $this->column($name, 'bigint')->unsigned()->autoIncrement();
+        $this->primary([$name]);
+
+        return $column;
+    }
+
+    public function increments(string $name): Column
+    {
+        $column = $this->column($name, 'integer')->unsigned()->autoIncrement();
+        $this->primary([$name]);
+
+        return $column;
+    }
+
+    public function string(string $name, int $length = 255): Column
+    {
+        return $this->column($name, 'string')->length($length);
+    }
+
+    public function char(string $name, int $length = 255): Column
+    {
+        return $this->column($name, 'string')->length($length)->fixed();
+    }
+
+    public function text(string $name): Column
+    {
+        return $this->column($name, 'text');
+    }
+
+    public function integer(string $name): Column
+    {
+        return $this->column($name, 'integer');
+    }
+
+    public function unsignedInteger(string $name): Column
+    {
+        return $this->integer($name)->unsigned();
+    }
+
+    public function bigInteger(string $name): Column
+    {
+        return $this->column($name, 'bigint');
+    }
+
+    public function unsignedBigInteger(string $name): Column
+    {
+        return $this->bigInteger($name)->unsigned();
+    }
+
+    public function smallInteger(string $name): Column
+    {
+        return $this->column($name, 'smallint');
+    }
+
+    public function boolean(string $name): Column
+    {
+        return $this->column($name, 'boolean');
+    }
+
+    public function decimal(string $name, int $precision = 8, int $scale = 2): Column
+    {
+        return $this->column($name, 'decimal')->precision($precision, $scale);
+    }
+
+    public function float(string $name): Column
+    {
+        return $this->column($name, 'float');
+    }
+
+    public function date(string $name): Column
+    {
+        return $this->column($name, 'date_immutable');
+    }
+
+    public function time(string $name): Column
+    {
+        return $this->column($name, 'time_immutable');
+    }
+
+    public function dateTime(string $name): Column
+    {
+        return $this->column($name, 'datetime_immutable');
+    }
+
+    /** Alias of {@see dateTime()}, for readability in definitions. */
+    public function dateTimeImmutable(string $name): Column
+    {
+        return $this->dateTime($name);
+    }
+
+    public function dateTimeTz(string $name): Column
+    {
+        return $this->column($name, 'datetimetz_immutable');
+    }
+
+    public function json(string $name): Column
+    {
+        return $this->column($name, 'json');
+    }
+
+    public function uuid(string $name): Column
+    {
+        return $this->column($name, 'guid');
+    }
+
+    public function binary(string $name, ?int $length = null): Column
+    {
+        return $this->column($name, $length === null ? 'blob' : 'binary')->length($length);
+    }
+
+    /** Unsigned bigint meant to reference another table's id. */
+    public function foreignId(string $name): Column
+    {
+        return $this->unsignedBigInteger($name);
+    }
+
+    /** Nullable created_at and updated_at. */
+    public function timestamps(): void
+    {
+        $this->dateTime('created_at')->nullable();
+        $this->dateTime('updated_at')->nullable();
+    }
+
+    public function softDeletes(string $name = 'deleted_at'): Column
+    {
+        return $this->dateTime($name)->nullable();
+    }
+
+    // ------------------------------------------------------- indexes and keys
+
+    /** @param list<string>|string $columns */
+    public function primary(array|string $columns): void
+    {
+        $columns = self::columnList($columns);
+
+        if ($this->primaryKey !== null && $this->primaryKey !== $columns) {
+            throw new DefinitionException(sprintf('Table "%s" declares two primary keys.', $this->name));
+        }
+
+        $this->primaryKey = $columns;
+    }
+
+    /** @param list<string>|string $columns */
+    public function index(array|string $columns, ?string $name = null): void
+    {
+        $this->indexes[] = new Index(IndexKind::Index, self::columnList($columns), $name);
+    }
+
+    /** @param list<string>|string $columns */
+    public function unique(array|string $columns, ?string $name = null): void
+    {
+        $this->indexes[] = new Index(IndexKind::Unique, self::columnList($columns), $name);
+    }
+
+    /** @param list<string>|string $columns */
+    public function fullText(array|string $columns, ?string $name = null): void
+    {
+        $this->indexes[] = new Index(IndexKind::Fulltext, self::columnList($columns), $name);
+    }
+
+    /** @param list<string>|string $columns */
+    public function foreign(array|string $columns, ?string $name = null): ForeignKey
+    {
+        return $this->foreignKeys[] = new ForeignKey(self::columnList($columns), $name);
+    }
+
+    // ------------------------------------------------------ evolution helpers
+
+    /**
+     * Declares that the column must not exist. Idempotent: when the column is already
+     * gone the step disappears from the plan, so the line can stay until every
+     * environment has applied it.
+     */
+    public function dropColumn(string ...$names): void
+    {
+        foreach ($names as $name) {
+            $key = strtolower($name);
+
+            if (isset($this->columns[$key])) {
+                throw new DefinitionException(sprintf('Column "%s.%s" is both declared and dropped.', $this->name, $name));
+            }
+
+            $this->droppedColumns[$key] = true;
+        }
+    }
+
+    public function renamedFrom(string $oldName): self
+    {
+        if (strcasecmp($oldName, $this->name) === 0) {
+            throw new DefinitionException(sprintf('Table "%s" cannot be renamed from itself.', $this->name));
+        }
+
+        $this->renamedFrom = $oldName;
+
+        return $this;
+    }
+
+    public function comment(?string $comment): self
+    {
+        $this->comment = $comment;
+
+        return $this;
+    }
+
+    /**
+     * Options applied only on one database family: mysql (also MariaDB), postgresql,
+     * sqlite or sqlserver. Example: forPlatform('mysql', engine: 'InnoDB', charset: 'utf8mb4').
+     */
+    public function forPlatform(string $platform, mixed ...$options): self
+    {
+        $platform = strtolower($platform);
+
+        if (! in_array($platform, ['mysql', 'postgresql', 'sqlite', 'sqlserver'], true)) {
+            throw new DefinitionException(sprintf('Unknown platform "%s" in table "%s".', $platform, $this->name));
+        }
+
+        $this->platformOptions[$platform] = array_merge($this->platformOptions[$platform] ?? [], $options);
+
+        return $this;
+    }
+
+    // ---------------------------------------------------------------- readers
+
+    /** @return list<Column> */
+    public function columns(): array
+    {
+        return array_values($this->columns);
+    }
+
+    public function getColumn(string $name): ?Column
+    {
+        return $this->columns[strtolower($name)] ?? null;
+    }
+
+    public function hasColumn(string $name): bool
+    {
+        return isset($this->columns[strtolower($name)]);
+    }
+
+    public function isColumnDropped(string $name): bool
+    {
+        return isset($this->droppedColumns[strtolower($name)]);
+    }
+
+    /** @return list<string> lower-cased names */
+    public function droppedColumns(): array
+    {
+        return array_keys($this->droppedColumns);
+    }
+
+    public function validate(): void
+    {
+        if ($this->columns === []) {
+            throw new DefinitionException(sprintf('Table "%s" has no columns.', $this->name));
+        }
+
+        $referenced = $this->primaryKey ?? [];
+
+        foreach ($this->indexes as $index) {
+            array_push($referenced, ...$index->columns);
+        }
+
+        foreach ($this->foreignKeys as $foreignKey) {
+            array_push($referenced, ...$foreignKey->columns);
+        }
+
+        foreach ($referenced as $column) {
+            if (! $this->hasColumn($column)) {
+                throw new DefinitionException(sprintf(
+                    'Table "%s" references column "%s" in a key or index, but does not declare it.',
+                    $this->name,
+                    $column,
+                ));
+            }
+        }
+
+        foreach ($this->foreignKeys as $foreignKey) {
+            if ($foreignKey->referencedTable === null) {
+                throw new DefinitionException(sprintf(
+                    'Foreign key on %s(%s) has no referenced table; call on().',
+                    $this->name,
+                    implode(', ', $foreignKey->columns),
+                ));
+            }
+        }
+    }
+
+    /**
+     * @param list<string>|string $columns
+     *
+     * @return non-empty-list<string>
+     */
+    private static function columnList(array|string $columns): array
+    {
+        $columns = array_values((array) $columns);
+
+        if ($columns === []) {
+            throw new DefinitionException('An index or key needs at least one column.');
+        }
+
+        return $columns;
+    }
+}
