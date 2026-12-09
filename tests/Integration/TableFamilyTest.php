@@ -99,6 +99,27 @@ final class TableFamilyTest extends IntegrationTestCase
         self::assertSame(1, count($plan->notices), 'Only log_2024 is reported; frozen log_2026 is silent.');
     }
 
+    public function testRuntimeApi(): void
+    {
+        $families = new \ErickComp\DeclarativeDatabaseMigrations\Families\Families($this->connection, $this->logs());
+
+        self::assertSame('log_2026', $families->tableFor('log', $this->now));
+        self::assertSame('log_2031', $families->tableFor('log', 2031));
+        self::assertSame([], $families->instances('log'));
+
+        self::assertSame('log_2031', $families->ensure('log', 2031));
+        self::assertSame('log_2031', $families->ensure('log', '2031'));
+        self::assertSame('log_2026', $families->ensure('log', $this->now));
+
+        self::assertSame(['log_2026', 'log_2031'], $families->instances('log'));
+        $this->connection->insert('log_2031', ['level' => 'info', 'message' => 'hi', 'created_at' => '2031-01-01 00:00:00']);
+
+        // Tables created at runtime match the template: the plan only creates the missing next year.
+        $plan = $this->plan($this->logs(), now: new DateTimeImmutable('2026-01-01'));
+        self::assertSame(['create table log_2027'], array_map(static fn ($s) => $s->description, $plan->steps));
+        self::assertSame([], $plan->notices);
+    }
+
     public function testIndexNamesArePerInstance(): void
     {
         $this->apply($this->logs(), now: $this->now);
