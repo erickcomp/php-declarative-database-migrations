@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-namespace ErickComp\DeclarativeDatabaseMigrations\Dump;
+namespace ErickComp\DeclarativeDatabaseMigrations\Generation;
 
 /**
  * One line of a generated definition: a chain of method calls on a variable, such as
  * $t->string('email', 190)->unique(). The same chain is rendered as PHP code and applied
- * to definition objects, so that what the dump checks is exactly what it writes.
+ * to definition objects, so that what the generator checks is exactly what it writes.
  */
 final readonly class Statement
 {

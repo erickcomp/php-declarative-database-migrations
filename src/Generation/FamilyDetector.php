@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace ErickComp\DeclarativeDatabaseMigrations\Dump;
+namespace ErickComp\DeclarativeDatabaseMigrations\Generation;
 
 use DateTimeImmutable;
 use Doctrine\DBAL\Schema\Table as DbalTable;

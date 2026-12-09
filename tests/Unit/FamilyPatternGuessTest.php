@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace ErickComp\DeclarativeDatabaseMigrations\Tests\Unit;
 
-use ErickComp\DeclarativeDatabaseMigrations\Dump\FamilyDetector;
+use ErickComp\DeclarativeDatabaseMigrations\Generation\FamilyDetector;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 

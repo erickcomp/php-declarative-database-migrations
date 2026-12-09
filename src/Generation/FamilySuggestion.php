@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-namespace ErickComp\DeclarativeDatabaseMigrations\Dump;
+namespace ErickComp\DeclarativeDatabaseMigrations\Generation;
 
 use ErickComp\DeclarativeDatabaseMigrations\Definition\NamePattern;
 
 /**
- * Tables that the dump writes as one family: log_2024, log_2025, log_2026 as "log_{year}".
+ * Tables that schema-from-db writes as one family: log_2024, log_2025, log_2026 as "log_{year}".
  */
 final readonly class FamilySuggestion
 {

@@ -670,7 +670,7 @@ final class Planner
         return $sorted;
     }
 
-    /** @internal Also used by the dump to report what it could not reproduce. */
+    /** @internal Also used by schema-from-db to report what it could not reproduce. */
     public static function describe(TableDiff $diff): string
     {
         $parts = [];

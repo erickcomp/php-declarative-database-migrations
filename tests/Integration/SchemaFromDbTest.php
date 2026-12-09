@@ -13,12 +13,12 @@ use Doctrine\DBAL\Schema\Table as DbalTable;
 use ErickComp\DeclarativeDatabaseMigrations\Config\Config;
 use ErickComp\DeclarativeDatabaseMigrations\Definition\Database;
 use ErickComp\DeclarativeDatabaseMigrations\Definition\Table;
-use ErickComp\DeclarativeDatabaseMigrations\Dump\Dumper;
-use ErickComp\DeclarativeDatabaseMigrations\Dump\DumpOptions;
-use ErickComp\DeclarativeDatabaseMigrations\Dump\DumpResult;
+use ErickComp\DeclarativeDatabaseMigrations\Generation\DefinitionGenerator;
+use ErickComp\DeclarativeDatabaseMigrations\Generation\GenerationOptions;
+use ErickComp\DeclarativeDatabaseMigrations\Generation\GenerationResult;
 use ErickComp\DeclarativeDatabaseMigrations\Loader\DefinitionLoader;
 
-final class DumpTest extends IntegrationTestCase
+final class SchemaFromDbTest extends IntegrationTestCase
 {
     private DateTimeImmutable $now;
     private string $dir;
@@ -28,7 +28,7 @@ final class DumpTest extends IntegrationTestCase
         parent::setUp();
 
         $this->now = new DateTimeImmutable('2026-12-09 10:00:00');
-        $this->dir = sys_get_temp_dir() . '/ddm-dump-' . bin2hex(random_bytes(4));
+        $this->dir = sys_get_temp_dir() . '/ddm-schema-from-db-' . bin2hex(random_bytes(4));
         mkdir($this->dir);
     }
 
@@ -43,13 +43,13 @@ final class DumpTest extends IntegrationTestCase
         parent::tearDown();
     }
 
-    public function testTablesCreatedByHandWrittenSqlDumpToAnEmptyPlan(): void
+    public function testTablesCreatedByHandWrittenSqlGiveAnEmptyPlan(): void
     {
         foreach ($this->legacySchema() as $sql) {
             $this->connection->executeStatement($sql);
         }
 
-        $result = $this->dumpAndCheck();
+        $result = $this->generateAndCheck();
         $users  = $result->files['users.php'];
         $posts  = $result->files['posts.php'];
 
@@ -70,7 +70,7 @@ final class DumpTest extends IntegrationTestCase
         $this->createLog('log_2025');
         $this->createLog('log_2026');
 
-        $result = $this->dumpAndCheck();
+        $result = $this->generateAndCheck();
         $code   = $result->files['log.php'];
 
         self::assertSame(['log.php'], array_keys($result->files));
@@ -91,7 +91,7 @@ final class DumpTest extends IntegrationTestCase
         $this->createLog('log_2026');
         $this->createLog('log_2027');
 
-        $code = $this->dumpAndCheck()->files['log.php'];
+        $code = $this->generateAndCheck()->files['log.php'];
 
         self::assertStringContainsString('->ensureAhead(1);', $code);
         self::assertStringNotContainsString('freeze', $code);
@@ -113,7 +113,7 @@ final class DumpTest extends IntegrationTestCase
                 ->create(),
         );
 
-        $result = $this->dumpAndCheck();
+        $result = $this->generateAndCheck();
 
         self::assertSame(['log_2026.php', 'report_2025.php', 'report_2026.php'], array_keys($result->files));
         self::assertStringContainsString('too different', implode("\n", $result->notices));
@@ -123,7 +123,7 @@ final class DumpTest extends IntegrationTestCase
     {
         $this->createLog('log_2026');
 
-        $result = $this->dumpAndCheck(new DumpOptions(families: ['log_{year}']));
+        $result = $this->generateAndCheck(new GenerationOptions(families: ['log_{year}']));
 
         self::assertSame(['log.php'], array_keys($result->files));
         self::assertStringContainsString("'log_{year}'", $result->files['log.php']);
@@ -134,7 +134,7 @@ final class DumpTest extends IntegrationTestCase
         $this->createLog('log_2025');
         $this->createLog('log_2026');
 
-        $result = $this->dumpAndCheck(new DumpOptions(guessFamilies: false));
+        $result = $this->generateAndCheck(new GenerationOptions(guessFamilies: false));
 
         self::assertSame(['log_2025.php', 'log_2026.php'], array_keys($result->files));
     }
@@ -153,7 +153,7 @@ final class DumpTest extends IntegrationTestCase
             });
         });
 
-        $result = (new Dumper($this->connection, new Config(ignore: ['migrations'])))->dump($declared, now: $this->now);
+        $result = (new DefinitionGenerator($this->connection, new Config(ignore: ['migrations'])))->generate($declared, now: $this->now);
 
         self::assertSame(['posts.php'], array_keys($result->files));
         self::assertSame(['users'], $result->skipped);
@@ -166,17 +166,17 @@ final class DumpTest extends IntegrationTestCase
         }
 
         $config = new Config(ignore: ['users.status']);
-        $result = $this->dumpAndCheck(config: $config);
+        $result = $this->generateAndCheck(config: $config);
 
         self::assertStringNotContainsString("'status'", $result->files['users.php']);
     }
 
-    private function dumpAndCheck(DumpOptions $options = new DumpOptions(), ?Config $config = null): DumpResult
+    private function generateAndCheck(GenerationOptions $options = new GenerationOptions(), ?Config $config = null): GenerationResult
     {
         $config ??= new Config();
-        $result   = (new Dumper($this->connection, $config))->dump(null, $options, $this->now);
+        $result   = (new DefinitionGenerator($this->connection, $config))->generate(null, $options, $this->now);
 
-        self::assertSame([], $result->differences, "The dump does not reproduce the database:\n" . implode("\n", $result->differences));
+        self::assertSame([], $result->differences, "The generated files do not reproduce the database:\n" . implode("\n", $result->differences));
 
         foreach ($result->files as $file => $code) {
             file_put_contents($this->dir . '/' . $file, $code);
@@ -185,7 +185,7 @@ final class DumpTest extends IntegrationTestCase
         // What `ddm plan` would do with the written files.
         $plan = $this->plan((new DefinitionLoader())->load([$this->dir]), $config, $this->now);
 
-        self::assertTrue($plan->isEmpty(), "Expected an empty plan right after the dump, got:\n" . $plan->toText() . "\n\n" . implode("\n\n", $result->files));
+        self::assertTrue($plan->isEmpty(), "Expected an empty plan right after generating, got:\n" . $plan->toText() . "\n\n" . implode("\n\n", $result->files));
 
         return $result;
     }

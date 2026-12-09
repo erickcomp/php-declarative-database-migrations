@@ -4,9 +4,9 @@
 declare(strict_types=1);
 
 use ErickComp\DeclarativeDatabaseMigrations\Console\ApplyCommand;
-use ErickComp\DeclarativeDatabaseMigrations\Console\DumpCommand;
 use ErickComp\DeclarativeDatabaseMigrations\Console\HistoryCommand;
 use ErickComp\DeclarativeDatabaseMigrations\Console\PlanCommand;
+use ErickComp\DeclarativeDatabaseMigrations\Console\SchemaFromDbCommand;
 use Symfony\Component\Console\Application;
 
 foreach ([__DIR__ . '/../../../autoload.php', __DIR__ . '/../vendor/autoload.php'] as $autoload) {
@@ -17,5 +17,5 @@ foreach ([__DIR__ . '/../../../autoload.php', __DIR__ . '/../vendor/autoload.php
 }
 
 $application = new Application('Declarative Database Migrations');
-$application->addCommands([new PlanCommand(), new ApplyCommand(), new HistoryCommand(), new DumpCommand()]);
+$application->addCommands([new PlanCommand(), new ApplyCommand(), new HistoryCommand(), new SchemaFromDbCommand()]);
 $application->run();

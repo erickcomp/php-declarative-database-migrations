@@ -2,11 +2,11 @@
 
 declare(strict_types=1);
 
-namespace ErickComp\DeclarativeDatabaseMigrations\Dump;
+namespace ErickComp\DeclarativeDatabaseMigrations\Generation;
 
 use ErickComp\DeclarativeDatabaseMigrations\Definition\Database;
 
-final readonly class DumpResult
+final readonly class GenerationResult
 {
     /**
      * @param array<string, string>       $files       file name => PHP code
@@ -33,7 +33,7 @@ final readonly class DumpResult
         return $this->files === [];
     }
 
-    /** @return list<string> files of this dump that already exist in $directory */
+    /** @return list<string> files of this result that already exist in $directory */
     public function existingFiles(string $directory): array
     {
         return array_values(array_filter(
@@ -57,7 +57,7 @@ final readonly class DumpResult
     }
 
     /**
-     * What a command prints after a dump: which tables went to which file, the notices, and
+     * What a command prints after generating: which tables went to which file, the notices, and
      * whether a plan with the files is empty.
      *
      * @param (\Closure(string): string)|null $displayPath shortens the path of a file for display

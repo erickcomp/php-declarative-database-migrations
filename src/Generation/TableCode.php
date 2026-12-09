@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace ErickComp\DeclarativeDatabaseMigrations\Dump;
+namespace ErickComp\DeclarativeDatabaseMigrations\Generation;
 
 use ErickComp\DeclarativeDatabaseMigrations\Definition\Table;
 
@@ -13,7 +13,7 @@ final readonly class TableCode
 {
     /**
      * @param list<Statement> $statements
-     * @param list<string>    $notes      things the dump could not express exactly
+     * @param list<string>    $notes      things the generator could not express exactly
      */
     public function __construct(
         public array $statements,
@@ -46,7 +46,7 @@ final readonly class TableCode
     /** @return list<string> lower-cased names of the declared columns */
     public function columnNames(): array
     {
-        $table = new Table('dump_shape');
+        $table = new Table('ddm_shape');
         $this->applyTo($table);
 
         return array_map(static fn ($c): string => strtolower($c->name), $table->columns());

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace ErickComp\DeclarativeDatabaseMigrations\Dump;
+namespace ErickComp\DeclarativeDatabaseMigrations\Generation;
 
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Platforms\AbstractPlatform;
@@ -434,7 +434,7 @@ final readonly class TableWriter
      */
     private function sameColumn(DbalColumn $actual, array $calls, ?string $tableCharset, ?string $tableCollation): bool
     {
-        $scratch = new Table('ddm_dump_scratch');
+        $scratch = new Table('ddm_scratch');
 
         try {
             (new Statement($calls))->apply($scratch);
@@ -545,7 +545,7 @@ final readonly class TableWriter
 
     private static function guessesTable(string $column, string $referenced): bool
     {
-        $scratch = new Table('ddm_dump_scratch');
+        $scratch = new Table('ddm_scratch');
 
         try {
             $foreignKey = $scratch->foreignId($column)->constrained();

@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-namespace ErickComp\DeclarativeDatabaseMigrations\Dump;
+namespace ErickComp\DeclarativeDatabaseMigrations\Generation;
 
-final readonly class DumpOptions
+final readonly class GenerationOptions
 {
     /**
      * @param list<string> $tables   only these tables: exact names, globs or /regex/ (all when empty)

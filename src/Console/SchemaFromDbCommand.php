@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace ErickComp\DeclarativeDatabaseMigrations\Console;
 
 use ErickComp\DeclarativeDatabaseMigrations\Definition\Database;
-use ErickComp\DeclarativeDatabaseMigrations\Dump\Dumper;
-use ErickComp\DeclarativeDatabaseMigrations\Dump\DumpOptions;
+use ErickComp\DeclarativeDatabaseMigrations\Generation\DefinitionGenerator;
+use ErickComp\DeclarativeDatabaseMigrations\Generation\GenerationOptions;
 use ErickComp\DeclarativeDatabaseMigrations\Loader\DefinitionLoader;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -14,8 +14,8 @@ use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 
-#[AsCommand(name: 'dump', description: 'Write definition files from the existing database, suggesting table families')]
-final class DumpCommand extends Command
+#[AsCommand(name: 'schema-from-db', description: 'Write definition files from the existing database, suggesting table families')]
+final class SchemaFromDbCommand extends Command
 {
     protected function configure(): void
     {
@@ -39,7 +39,7 @@ final class DumpCommand extends Command
         $declared   = $existing === [] ? new Database() : (new DefinitionLoader())->load($existing);
         $tables     = $input->getOption('tables');
 
-        $result = (new Dumper($connection, $file->config))->dump($declared, new DumpOptions(
+        $result = (new DefinitionGenerator($connection, $file->config))->generate($declared, new GenerationOptions(
             tables: is_string($tables) && $tables !== '' ? array_values(array_filter(array_map(trim(...), explode(',', $tables)))) : [],
             families: array_values(array_map(strval(...), (array) $input->getOption('family'))),
             guessFamilies: ! $input->getOption('no-families'),
@@ -50,7 +50,7 @@ final class DumpCommand extends Command
         }
 
         if ($result->isEmpty()) {
-            $output->writeln('Nothing to dump: every table is declared or ignored.');
+            $output->writeln('Nothing to generate: every table is declared or ignored.');
 
             return Command::SUCCESS;
         }
