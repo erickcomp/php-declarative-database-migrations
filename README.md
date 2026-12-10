@@ -1,6 +1,6 @@
 # Declarative Database Migrations for PHP
 
-Describe the schema you want in PHP; the package compares it with the live database,
+Describe the schema you want in PHP or [DBML](docs/dbml.md); the package compares it with the live database,
 shows a reviewable plan and applies it. Built on [Doctrine DBAL 4](https://www.doctrine-project.org/projects/dbal.html),
 tested on MySQL, MariaDB, PostgreSQL, SQLite and SQL Server.
 
@@ -16,6 +16,8 @@ tested on MySQL, MariaDB, PostgreSQL, SQLite and SQL Server.
   ahead of time, never dropped, past periods left untouched by default.
 - **NOT NULL columns on tables with data** get their values through `backfill()`, or the plan
   refuses to run.
+- **DBML as the source of truth.** `.dbml` files are read as definitions, with renames, drops,
+  backfills and families in `/* @ddm */` comments, so the file stays plain DBML.
 - Framework agnostic, with a [Laravel bridge](https://github.com/erickcomp/laravel-declarative-database-migrations).
 
 ## Requirements
@@ -139,6 +141,38 @@ $s->family('log', 'log_{year}', function (Table $t) {
   differ from the template are listed as notices.
 - Patterns: `{year}`, `{month}`, `{yearmonth}`, `{n}` and custom `{name:regex}` segments.
 
+## DBML definitions
+
+`.dbml` files in `paths` are definitions too, alongside `.php` files. Package-specific entries
+(renames with their history, drops, backfills, families, platform options, full-text indexes)
+go in `/* @ddm ... */` comments, so dbdiagram, dbdocs and converters still read the file.
+
+```dbml
+Table users {
+  id "bigint unsigned" [pk, increment]
+  email varchar(190) [not null, unique]
+  password_hash varchar(255) [not null]
+}
+
+/* @ddm
+Table users {
+  column password_hash {
+    created as senha varchar(32) [at: '2023-04-01']
+    renamed to password_hash [at: '2026-11-20']
+  }
+  dropped {
+    column legacy_token { dropped [at: '2026-12-01'] }
+  }
+}
+
+dropped Table produtos
+*/
+```
+
+Renames and drops stay in the file for good and are idempotent. In DBML a column without
+`not null` is nullable. The full reference, with the type mapping and the PHP equivalent of every
+feature, is in [docs/dbml.md](docs/dbml.md).
+
 ## Configuration and CLI
 
 ```php
@@ -165,10 +199,18 @@ vendor/bin/ddm plan --exit-code            # exit 2 when there are changes (CI d
 vendor/bin/ddm plan --out plan.json        # save the plan to review and apply later
 vendor/bin/ddm apply                       # asks for confirmation
 vendor/bin/ddm apply --force --allow-destructive
+vendor/bin/ddm apply --allow-destructive --skip-destructive=orders,users.legacy_hash
+vendor/bin/ddm apply --skip-destructive-all  # run everything else; destructive steps stay pending
 vendor/bin/ddm apply plan.json             # run a saved plan, only if it is still valid
 vendor/bin/ddm history                     # latest applies, from the state table
 vendor/bin/ddm schema-from-db              # write definition files from the existing database
+vendor/bin/ddm schema-from-db --format=dbml --out database/schema/app.dbml
 ```
+
+`--skip-destructive` takes tables (a table drop) or `table.column` (a column drop or a narrowing
+type change). The named steps are left out and stay pending: the next plan shows them again, and
+the state table records them as skipped. A name that matches no destructive step is an error and
+nothing runs. It also works with `apply plan.json`.
 
 The CLI also works in projects that are not on Laravel, such as CodeIgniter 3 applications.
 
@@ -231,6 +273,8 @@ return static function (Database $s): void {
 - Tables in `ignore`, the state table, and tables that the definition files already declare are
   left out, so a schema can be adopted a few tables at a time. Ignored columns are left out too.
 - Existing files are not overwritten without `--force`.
+- `--format=dbml` writes one DBML file instead (`schema.dbml`, or the `.dbml` file named by
+  `--out`), with families and platform options in a `@ddm` block. See [DBML definitions](docs/dbml.md).
 
 ## Saved plans
 
@@ -335,7 +379,6 @@ The main property every integration test checks: right after `apply`, a new plan
 
 ## Roadmap
 
-- DBML input
 - Data patches (one-off PHP classes run once)
 - Views, check constraints
 
