@@ -34,7 +34,7 @@ final class SchemaFromDbTest extends IntegrationTestCase
 
     protected function tearDown(): void
     {
-        foreach (glob($this->dir . '/*.php') ?: [] as $file) {
+        foreach (glob($this->dir . '/*.{php,dbml}', GLOB_BRACE) ?: [] as $file) {
             unlink($file);
         }
 
@@ -169,6 +169,43 @@ final class SchemaFromDbTest extends IntegrationTestCase
         $result = $this->generateAndCheck(config: $config);
 
         self::assertStringNotContainsString("'status'", $result->files['users.php']);
+    }
+
+    public function testDbmlFromHandWrittenSqlGivesAnEmptyPlan(): void
+    {
+        foreach ($this->legacySchema() as $sql) {
+            $this->connection->executeStatement($sql);
+        }
+
+        $result = $this->generateAndCheck(new GenerationOptions(format: GenerationOptions::DBML));
+        $dbml   = $result->files['schema.dbml'];
+
+        self::assertSame(['schema.dbml'], array_keys($result->files));
+        self::assertStringContainsString("Table users {\n", $dbml);
+        self::assertStringContainsString('email varchar(190) [not null, unique]', $dbml);
+        self::assertStringContainsString("status varchar(20) [not null, default: 'active']", $dbml);
+        self::assertStringContainsString("(status) [name: 'idx_users_status']", $dbml);
+        self::assertStringContainsString('Ref: posts.user_id > users.id [delete: cascade', $dbml);
+
+        if ($this->platformIs('mysql')) {
+            self::assertStringContainsString("\n/* @ddm\n", $dbml);
+            self::assertStringContainsString("Table users {\n  platform mysql [engine: 'InnoDB'", $dbml);
+        }
+    }
+
+    public function testDbmlFamilyUsesThePatternAsTheTemplateName(): void
+    {
+        $this->createLog('log_2024', withContext: false);
+        $this->createLog('log_2025');
+        $this->createLog('log_2026');
+
+        $result = $this->generateAndCheck(new GenerationOptions(format: GenerationOptions::DBML, dbmlFile: 'logs.dbml'));
+        $dbml   = $result->files['logs.dbml'];
+
+        self::assertStringContainsString('Table "log_{year}" {', $dbml);
+        self::assertStringContainsString("Family \"log_{year}\" [ensure_ahead: 0, freeze: '2024']", $dbml);
+        self::assertStringContainsString('// log_2024 differs from the template', $dbml);
+        self::assertStringContainsString('suggested family "log", pattern log_{year}', implode("\n", $result->summary($this->dir)));
     }
 
     private function generateAndCheck(GenerationOptions $options = new GenerationOptions(), ?Config $config = null): GenerationResult

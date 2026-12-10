@@ -338,7 +338,7 @@ final class DbmlLoader
         $definition = match ($lower) {
             'varchar', 'nvarchar', 'character varying', 'varchar2', 'nvarchar2', 'string' => $table->string($name, $int(0, 255) ?? 255),
             'char', 'nchar', 'character'                       => $table->char($name, $int(0, 1) ?? 1),
-            'text', 'ntext', 'clob'                            => $table->text($name),
+            'text', 'ntext', 'clob'                            => $table->text($name)->length($int(0)),
             'tinytext'                                         => $table->text($name)->length(255),
             'mediumtext'                                       => $table->text($name)->length(16777215),
             'longtext'                                         => $table->text($name)->length(4294967295),

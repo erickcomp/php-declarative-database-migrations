@@ -17,6 +17,7 @@ use ErickComp\DeclarativeDatabaseMigrations\Config\Config;
 use ErickComp\DeclarativeDatabaseMigrations\Config\NameMatcher;
 use ErickComp\DeclarativeDatabaseMigrations\Config\UndeclaredPolicy;
 use ErickComp\DeclarativeDatabaseMigrations\Dbal\Names;
+use ErickComp\DeclarativeDatabaseMigrations\Dbml\DbmlLoader;
 use ErickComp\DeclarativeDatabaseMigrations\Definition\Database;
 use ErickComp\DeclarativeDatabaseMigrations\Definition\Table;
 use ErickComp\DeclarativeDatabaseMigrations\Naming\IdentifierNamer;
@@ -145,6 +146,10 @@ final class DefinitionGenerator
 
         $database->validate();
 
+        if ($options->format === GenerationOptions::DBML) {
+            return $this->dbml($database, $options, $header, $contents, $byFile, $skipped, $notices, $tables, $now);
+        }
+
         return new GenerationResult(
             $files,
             $contents,
@@ -153,6 +158,82 @@ final class DefinitionGenerator
             $this->verify($database, array_keys($tables), $now),
             $database,
             $byFile,
+        );
+    }
+
+    /**
+     * The generated definition as one DBML file. It is read back with the DBML loader and
+     * planned, so the differences are those of the file itself.
+     *
+     * @param array<string, list<string>>     $contents
+     * @param array<string, FamilySuggestion> $byFile
+     * @param list<string>                    $skipped
+     * @param list<string>                    $notices
+     * @param array<string, DbalTable>        $tables
+     */
+    private function dbml(
+        Database $database,
+        GenerationOptions $options,
+        string $header,
+        array $contents,
+        array $byFile,
+        array $skipped,
+        array $notices,
+        array $tables,
+        DateTimeImmutable $now,
+    ): GenerationResult {
+        $comments = [substr($header, 3)];
+        $groups   = [];
+        $plain    = [];
+
+        foreach ($contents as $file => $names) {
+            $family = $byFile[$file] ?? null;
+
+            if ($family === null) {
+                array_push($plain, ...$names);
+
+                continue;
+            }
+
+            $groups[]   = [$names, $options->dbmlFile, $family];
+            $comments[] = sprintf(
+                'Suggested family: %s match "%s". The template comes from %s.',
+                implode(', ', $family->tables),
+                $family->pattern->pattern,
+                $family->templateTable,
+            );
+
+            foreach ($family->frozen as $key => $why) {
+                $comments[] = sprintf('%s differs from the template (%s), so it is frozen.', $family->pattern->nameFor((string) $key), $why);
+            }
+
+            if ($family->ensureAhead === 0 && $family->nextTable !== null) {
+                $comments[] = sprintf('%s does not exist yet; ensure_ahead: 1 creates it on the next apply.', $family->nextTable);
+            }
+        }
+
+        foreach (array_values(array_unique($notices)) as $notice) {
+            $comments[] = 'Review: ' . $notice;
+        }
+
+        if ($plain !== []) {
+            array_unshift($groups, [$plain, $options->dbmlFile, null]);
+        }
+
+        $code   = (new DbmlWriter())->write($database, $comments);
+        $parsed = new Database();
+        (new DbmlLoader())->load($code, $options->dbmlFile, $parsed);
+        $parsed->validate();
+
+        return new GenerationResult(
+            [$options->dbmlFile => $code],
+            [$options->dbmlFile => array_merge(...array_values($contents))],
+            $skipped,
+            array_values(array_unique($notices)),
+            $this->verify($parsed, array_keys($tables), $now),
+            $parsed,
+            [],
+            $groups,
         );
     }
 

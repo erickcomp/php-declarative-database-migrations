@@ -38,7 +38,7 @@ final class CliTest extends IntegrationTestCase
 
     protected function tearDown(): void
     {
-        foreach (glob($this->dir . '/{,schema/}*', GLOB_BRACE) ?: [] as $file) {
+        foreach (glob($this->dir . '/{,schema/,schema/*/}*', GLOB_BRACE) ?: [] as $file) {
             if (is_file($file)) {
                 unlink($file);
             }
@@ -184,5 +184,19 @@ final class CliTest extends IntegrationTestCase
 
         $this->expectException(\InvalidArgumentException::class);
         $this->command('apply', ['--force' => true, '--skip-destructive-all' => true, '--skip-destructive' => 'tags.name']);
+    }
+
+    public function testSchemaFromDbWritesOneDbmlFile(): void
+    {
+        $this->connection->executeStatement('CREATE TABLE notes (id INTEGER NOT NULL PRIMARY KEY, body VARCHAR(200) NULL)');
+
+        $generate = $this->command('schema-from-db', ['--format' => 'dbml', '--out' => $this->dir . '/schema/app.dbml']);
+
+        self::assertSame(0, $generate->getStatusCode(), $generate->getDisplay());
+        self::assertStringContainsString('shows no changes', $generate->getDisplay());
+        self::assertStringContainsString("Table notes {\n", (string) file_get_contents($this->dir . '/schema/app.dbml'));
+
+        $plan = $this->command('plan', []);
+        self::assertStringNotContainsString('notes', $plan->getDisplay());
     }
 }

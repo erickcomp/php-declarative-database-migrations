@@ -9,6 +9,7 @@ use ErickComp\DeclarativeDatabaseMigrations\Config\Config;
 use ErickComp\DeclarativeDatabaseMigrations\Dbml\DbmlLoader;
 use ErickComp\DeclarativeDatabaseMigrations\Definition\Database;
 use ErickComp\DeclarativeDatabaseMigrations\Definition\Table;
+use ErickComp\DeclarativeDatabaseMigrations\Generation\DbmlWriter;
 use ErickComp\DeclarativeDatabaseMigrations\Loader\DefinitionLoader;
 use ErickComp\DeclarativeDatabaseMigrations\Plan\Phase;
 use ErickComp\DeclarativeDatabaseMigrations\Plan\PlanningException;
@@ -387,6 +388,46 @@ final class DbmlTest extends IntegrationTestCase
         self::assertSame('posts_search_fulltext', $posts->indexes[0]->name);
         self::assertSame(['engine' => 'InnoDB', 'charset' => 'utf8mb4', 'collation' => 'utf8mb4_unicode_ci'], $posts->platformOptions['mysql']);
         self::assertSame('utf8mb4_bin', $posts->getColumn('title')?->collation);
+    }
+
+    public function testWrittenDbmlPlansLikeTheDefinitionItCameFrom(): void
+    {
+        $php = $this->define(static function (Database $s): void {
+            $s->table('accounts', static function (Table $t): void {
+                $t->string('tenant', 20);
+                $t->integer('number')->unsigned();
+                $t->decimal('balance', 12, 4)->default('0.0000');
+                $t->text('memo')->nullable()->comment("It's a note");
+                $t->column('kind', 'enum')->values(['personal', 'business'])->default('personal');
+                $t->primary(['tenant', 'number']);
+                $t->unique(['tenant', 'balance'], 'accounts_tenant_balance_uq');
+                $t->comment('Accounts by tenant');
+            });
+
+            $s->table('entries', static function (Table $t): void {
+                $t->id();
+                $t->string('tenant', 20);
+                $t->integer('account_number')->unsigned();
+                $t->dateTime('booked_at')->useCurrent();
+                $t->foreign(['tenant', 'account_number'], 'entries_account_fk')->references(['tenant', 'number'])->on('accounts')->onDelete('cascade')->onUpdate('restrict');
+            });
+
+            $s->family('audit', 'audit_{yearmonth}', static function (Table $t): void {
+                $t->id();
+                $t->string('action', 30);
+                $t->index('action', '{table}_action_idx');
+            })->ensureAhead(1)->freeze(['202401']);
+        });
+
+        $now      = new DateTimeImmutable('2026-12-09');
+        $dbml     = (new DbmlWriter())->write($php);
+        $fromDbml = $this->load($dbml);
+
+        self::assertSame($this->plan($php, now: $now)->toSql(), $this->plan($fromDbml, now: $now)->toSql(), $dbml);
+        self::assertSame($dbml, (new DbmlWriter())->write($fromDbml));
+
+        $this->apply($fromDbml, now: $now);
+        $this->assertConverged($php, now: $now);
     }
 
     public function testDbmlAndPhpFilesLoadTogether(): void
