@@ -234,7 +234,9 @@ final class DbmlWriter
     private function type(Column $column, string $table): string
     {
         $type = match ($column->type) {
-            'string'               => sprintf('%s(%d)', $column->fixed ? 'char' : 'varchar', $column->length ?? 255),
+            'string'               => $column->length === null
+                ? ($column->fixed ? 'char' : 'string')
+                : sprintf('%s(%d)', $column->fixed ? 'char' : 'varchar', $column->length),
             'text'                 => match ($column->length) {
                 null       => 'text',
                 255        => 'tinytext',

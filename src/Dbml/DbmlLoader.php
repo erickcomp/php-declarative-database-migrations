@@ -336,7 +336,9 @@ final class DbmlLoader
         }
 
         $definition = match ($lower) {
-            'varchar', 'nvarchar', 'character varying', 'varchar2', 'nvarchar2', 'string' => $table->string($name, $int(0, 255) ?? 255),
+            'varchar', 'nvarchar', 'character varying', 'varchar2', 'nvarchar2' => $table->string($name, $int(0, 255) ?? 255),
+            // The DBAL name: without a length, the database's own (SQLite and Postgres allow none).
+            'string'                                           => $table->column($name, 'string')->length($int(0)),
             'char', 'nchar', 'character'                       => $table->char($name, $int(0, 1) ?? 1),
             'text', 'ntext', 'clob'                            => $table->text($name)->length($int(0)),
             'tinytext'                                         => $table->text($name)->length(255),

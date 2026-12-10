@@ -40,6 +40,8 @@ final class DbmlLoaderTest extends TestCase
               m longtext
               n datetime_immutable
               o tinyint
+              p string
+              q string(20)
             }
             DBML)->getTable('t');
 
@@ -74,6 +76,8 @@ final class DbmlLoaderTest extends TestCase
             'm' => 'text 4294967295',
             'n' => 'datetime_immutable',
             'o' => 'smallint',
+            'p' => 'string',
+            'q' => 'string 20',
         ], $summary);
     }
 
