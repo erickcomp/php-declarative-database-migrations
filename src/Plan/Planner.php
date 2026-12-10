@@ -43,6 +43,11 @@ final class Planner
     private AbstractPlatform $platform;
     private Comparator $comparator;
     private TableBuilder $builder;
+    private SkipDestructive $skip;
+    /** @var list<string> descriptions of the destructive steps left out */
+    private array $skipped = [];
+    /** @var array<string, true> lower-cased objects (table, table.column) that destructive steps touch */
+    private array $destructiveObjects = [];
 
     public function __construct(
         private readonly Connection $connection,
@@ -50,9 +55,14 @@ final class Planner
     ) {
     }
 
-    public function plan(Database $database, ?DateTimeImmutable $now = null): Plan
+    /** @param SkipDestructive|null $skip destructive steps to leave out (they stay pending) */
+    public function plan(Database $database, ?DateTimeImmutable $now = null, ?SkipDestructive $skip = null): Plan
     {
         $now ??= new DateTimeImmutable();
+
+        $this->skip               = $skip ?? SkipDestructive::none();
+        $this->skipped            = [];
+        $this->destructiveObjects = [];
 
         $this->platform   = $this->connection->getDatabasePlatform();
         $schemaManager    = $this->connection->createSchemaManager();
@@ -180,7 +190,12 @@ final class Planner
             }
 
             $handled[$key] = true;
-            $steps[]       = new Step(
+
+            if ($this->skipped($name, 'drop table ' . $name)) {
+                continue;
+            }
+
+            $steps[] = new Step(
                 Phase::Drop,
                 $name,
                 'drop table ' . $name,
@@ -207,6 +222,10 @@ final class Planner
                     $problems[] = sprintf('Table %s exists but is not declared.', $name);
                     break;
                 case UndeclaredPolicy::Prune:
+                    if ($this->skipped($name, 'drop undeclared table ' . $name)) {
+                        break;
+                    }
+
                     $steps[] = new Step(
                         Phase::Drop,
                         $name,
@@ -218,13 +237,22 @@ final class Planner
             }
         }
 
+        foreach ($this->skip->names as $object) {
+            if (! isset($this->destructiveObjects[$object])) {
+                $problems[] = sprintf(
+                    '"%s" was given to skip, but the plan has no destructive step on it (use a table name, or table.column).',
+                    $object,
+                );
+            }
+        }
+
         if ($problems !== []) {
             throw PlanningException::withProblems($problems);
         }
 
         array_push($notices, ...$database->notices());
 
-        return new Plan($steps, $warnings, $notices, $schemaHash);
+        return new Plan($steps, $warnings, $notices, $schemaHash, $this->skipped);
     }
 
     /**
@@ -331,6 +359,13 @@ final class Planner
             $columnName = Names::column($column);
 
             if ($definition->isColumnDropped($key)) {
+                if ($this->skipped($name . '.' . $columnName, sprintf('drop column %s.%s', $name, $columnName))) {
+                    $keptColumns[]        = $column;
+                    $ignoredColumns[$key] = true;
+
+                    continue;
+                }
+
                 $droppedColumns[$key] = $column;
 
                 continue;
@@ -357,6 +392,12 @@ final class Planner
                     $result->problems[] = sprintf('Column %s.%s exists but is not declared.', $name, $columnName);
                     break;
                 case UndeclaredPolicy::Prune:
+                    if ($this->skipped($name . '.' . $columnName, sprintf('drop undeclared column %s.%s', $name, $columnName))) {
+                        $keptColumns[]        = $column;
+                        $ignoredColumns[$key] = true;
+                        break;
+                    }
+
                     $droppedColumns[$key] = $column;
                     break;
             }
@@ -478,9 +519,26 @@ final class Planner
         $retainedIndexes = [...$keptIndexes, ...$contractIndexes];
         $retainedKeys    = [...$keptForeignKeys, ...$contractForeignKeys];
 
+        // Narrowing changes (type, length, precision): destructive, so they can be skipped.
+        $kept = [];
+
+        foreach ($this->comparator->compareTables($current, $this->builder->build($definition, $name, excludeColumns: $exclude))->getChangedColumns() as $columnDiff) {
+            if (! self::narrows($columnDiff)) {
+                continue;
+            }
+
+            $columnName = Names::column($columnDiff->getOldColumn());
+
+            if ($this->skipped($name . '.' . $columnName, sprintf('narrow column %s.%s', $name, $columnName))) {
+                $kept[strtolower($columnName)] = $columnDiff->getOldColumn();
+            }
+        }
+
+        $overrides = [...$overrides, ...$kept];
+
         $expand    = $this->builder->build($definition, $name, $overrides, $retainedColumns, $retainedIndexes, $retainedKeys, $exclude);
-        $finalized = $this->builder->build($definition, $name, [], $retainedColumns, $retainedIndexes, $retainedKeys, $exclude);
-        $final     = $this->builder->build($definition, $name, [], $keptColumns, $keptIndexes, $keptForeignKeys, $exclude);
+        $finalized = $this->builder->build($definition, $name, $kept, $retainedColumns, $retainedIndexes, $retainedKeys, $exclude);
+        $final     = $this->builder->build($definition, $name, $kept, $keptColumns, $keptIndexes, $keptForeignKeys, $exclude);
 
         $this->addAlterStep($result, Phase::Expand, $name, $current, $expand);
         array_push($result->steps, ...$dataSteps);
@@ -488,6 +546,22 @@ final class Planner
         $this->addAlterStep($result, Phase::Contract, $name, $finalized, $final, fromIsPlanned: true);
 
         return $result;
+    }
+
+    /**
+     * Records that a destructive step touches $object, and whether it is left out.
+     */
+    private function skipped(string $object, string $description): bool
+    {
+        $this->destructiveObjects[strtolower($object)] = true;
+
+        if (! $this->skip->skips($object)) {
+            return false;
+        }
+
+        $this->skipped[] = $description;
+
+        return true;
     }
 
     private function keepUndeclared(UndeclaredPolicy $policy, TablePlan $result, string $what): bool

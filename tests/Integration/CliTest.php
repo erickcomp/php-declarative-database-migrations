@@ -167,4 +167,22 @@ final class CliTest extends IntegrationTestCase
         self::assertStringContainsString("\$s->table('notes'", $generate->getDisplay());
         self::assertFileDoesNotExist($this->dir . '/schema/notes.php');
     }
+
+    public function testApplyLeavesNamedDestructiveStepsPending(): void
+    {
+        $this->command('apply', ['--force' => true]);
+        $this->writeSchema("\$t->id();\n\$t->dropColumn('name');");
+
+        $apply = $this->command('apply', ['--force' => true, '--skip-destructive' => 'tags.name']);
+
+        self::assertSame(0, $apply->getStatusCode(), $apply->getDisplay());
+        self::assertStringContainsString('skipped (destructive, still pending): drop column tags.name', $apply->getDisplay());
+        self::assertContains('name', $this->columnNames('tags'));
+
+        $all = $this->command('apply', ['--force' => true, '--skip-destructive-all' => true]);
+        self::assertSame(0, $all->getStatusCode(), $all->getDisplay());
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->command('apply', ['--force' => true, '--skip-destructive-all' => true, '--skip-destructive' => 'tags.name']);
+    }
 }
