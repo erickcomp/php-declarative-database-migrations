@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ErickComp\DeclarativeDatabaseMigrations\Loader;
 
 use Closure;
+use ErickComp\DeclarativeDatabaseMigrations\Dbml\DbmlLoader;
 use ErickComp\DeclarativeDatabaseMigrations\Definition\Database;
 use ErickComp\DeclarativeDatabaseMigrations\Definition\DefinitionException;
 use FilesystemIterator;
@@ -12,9 +13,9 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 
 /**
- * Loads definition files. Each file returns a closure that receives the {@see Database}.
- * Directories are read recursively, files in path order, so that a module can extend()
- * a table defined in a file loaded before it.
+ * Loads definition files: PHP files that return a closure receiving the {@see Database}, and
+ * DBML files (see {@see DbmlLoader}). Directories are read recursively, files in path order,
+ * so that a module can extend() a table defined in a file loaded before it.
  */
 final class DefinitionLoader
 {
@@ -25,6 +26,12 @@ final class DefinitionLoader
 
         foreach ($paths as $path) {
             foreach ($this->filesIn($path) as $file) {
+                if (self::isDbml($file)) {
+                    (new DbmlLoader())->loadFile($file, $database);
+
+                    continue;
+                }
+
                 $definition = (static fn (string $__file): mixed => require $__file)($file);
 
                 if (! $definition instanceof Closure) {
@@ -84,7 +91,7 @@ final class DefinitionLoader
         );
 
         foreach ($iterator as $file) {
-            if ($file instanceof \SplFileInfo && $file->isFile() && $file->getExtension() === 'php') {
+            if ($file instanceof \SplFileInfo && $file->isFile() && ($file->getExtension() === 'php' || self::isDbml($file->getPathname()))) {
                 $files[] = $file->getPathname();
             }
         }
@@ -92,5 +99,10 @@ final class DefinitionLoader
         sort($files, SORT_STRING);
 
         return $files;
+    }
+
+    private static function isDbml(string $file): bool
+    {
+        return strtolower(pathinfo($file, PATHINFO_EXTENSION)) === 'dbml';
     }
 }

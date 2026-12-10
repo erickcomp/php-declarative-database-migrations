@@ -89,24 +89,13 @@ final class Planner
 
         // Table renames first: everything after works on the new names.
         foreach ($database->tables() as $definition) {
-            if ($definition->renamedFrom === null) {
-                continue;
-            }
+            $previous = array_filter(
+                $definition->previousNames,
+                static fn (string $old): bool => $database->getTable($old) === null,
+            );
+            $old = self::renameSource($previous, $current, $definition->name, 'Table', $definition->name, $problems);
 
-            $old = strtolower($definition->renamedFrom);
-            $new = strtolower($definition->name);
-
-            if (isset($current[$old], $current[$new])) {
-                $problems[] = sprintf(
-                    'Table "%s" is declared as renamed from "%s", but both tables exist.',
-                    $definition->name,
-                    $definition->renamedFrom,
-                );
-
-                continue;
-            }
-
-            if (! isset($current[$old])) {
+            if ($old === null) {
                 continue;
             }
 
@@ -117,7 +106,7 @@ final class Planner
                 [$this->platform->getRenameTableSQL(Names::table($current[$old]), $definition->name)],
             );
 
-            $current[$new] = $current[$old]->edit()->setUnquotedName($definition->name)->create();
+            $current[strtolower($definition->name)] = $current[$old]->edit()->setUnquotedName($definition->name)->create();
             unset($current[$old]);
         }
 
@@ -233,7 +222,58 @@ final class Planner
             throw PlanningException::withProblems($problems);
         }
 
+        array_push($notices, ...$database->notices());
+
         return new Plan($steps, $warnings, $notices, $schemaHash);
+    }
+
+    /**
+     * Which previous name to rename from, if any: the most recent one that still exists, when
+     * the current name does not. Both existing, or several previous names existing, is a problem.
+     *
+     * @param array<int, string> $previous previous names, oldest first
+     * @param array<string, mixed> $existing keyed by lower-cased name
+     * @param list<string> $problems
+     *
+     * @return string|null lower-cased name to rename from
+     */
+    private static function renameSource(array $previous, array $existing, string $name, string $kind, string $label, array &$problems): ?string
+    {
+        $found = [];
+
+        foreach (array_reverse(array_values($previous)) as $old) {
+            if (isset($existing[strtolower($old)])) {
+                $found[strtolower($old)] = $old;
+            }
+        }
+
+        if ($found === []) {
+            return null;
+        }
+
+        if (isset($existing[strtolower($name)])) {
+            $problems[] = sprintf(
+                '%s %s is declared as renamed from "%s", but both exist.',
+                $kind,
+                $label,
+                implode('", "', $found),
+            );
+
+            return null;
+        }
+
+        if (count($found) > 1) {
+            $problems[] = sprintf(
+                '%s %s has several previous names that exist at the same time: "%s".',
+                $kind,
+                $label,
+                implode('", "', $found),
+            );
+
+            return null;
+        }
+
+        return array_key_first($found);
     }
 
     private function planTable(Table $definition, string $name, DbalTable $current): TablePlan
@@ -244,25 +284,13 @@ final class Planner
         $currentColumns = Names::columnsByName($current);
 
         foreach ($definition->columns() as $column) {
-            if ($column->renamedFrom === null) {
-                continue;
-            }
+            $previous = array_filter(
+                $column->previousNames,
+                static fn (string $old): bool => ! $definition->hasColumn($old),
+            );
+            $old = self::renameSource($previous, $currentColumns, $column->name, 'Column', $name . '.' . $column->name, $result->problems);
 
-            $old = strtolower($column->renamedFrom);
-            $new = strtolower($column->name);
-
-            if (isset($currentColumns[$old], $currentColumns[$new])) {
-                $result->problems[] = sprintf(
-                    'Column %s.%s is declared as renamed from "%s", but both columns exist.',
-                    $name,
-                    $column->name,
-                    $column->renamedFrom,
-                );
-
-                continue;
-            }
-
-            if (! isset($currentColumns[$old])) {
+            if ($old === null) {
                 continue;
             }
 

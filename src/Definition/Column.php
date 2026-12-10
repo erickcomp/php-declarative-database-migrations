@@ -27,7 +27,12 @@ final class Column
     public private(set) ?string $collation = null;
     /** @var list<string> */
     public private(set) array $values = [];
-    public private(set) ?string $renamedFrom = null;
+    /** @var list<string> names the column had before, oldest first */
+    public private(set) array $previousNames = [];
+    /** The most recent previous name. */
+    public ?string $renamedFrom {
+        get => $this->previousNames === [] ? null : $this->previousNames[array_key_last($this->previousNames)];
+    }
     public private(set) bool $deprecated = false;
     public private(set) ?Backfill $backfill = null;
 
@@ -138,14 +143,22 @@ final class Column
     /**
      * The column used to be called $oldName. When only the old column exists, the plan
      * renames it; when only the new one exists, nothing happens; when both exist, planning fails.
+     *
+     * Several names, oldest first, keep the whole history: renamedFrom('craeted_at', 'created_at').
+     * A database that still has any of them is renamed straight to the current name. A previous
+     * name that another declared column uses today is not considered.
      */
-    public function renamedFrom(string $oldName): self
+    public function renamedFrom(string ...$oldNames): self
     {
-        if ($oldName === $this->name) {
-            throw new DefinitionException(sprintf('Column "%s.%s" cannot be renamed from itself.', $this->table->name, $this->name));
-        }
+        foreach ($oldNames as $oldName) {
+            if (strcasecmp($oldName, $this->name) === 0) {
+                throw new DefinitionException(sprintf('Column "%s.%s" cannot be renamed from itself.', $this->table->name, $this->name));
+            }
 
-        $this->renamedFrom = $oldName;
+            if (! in_array($oldName, $this->previousNames, true)) {
+                $this->previousNames[] = $oldName;
+            }
+        }
 
         return $this;
     }

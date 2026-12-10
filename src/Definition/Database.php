@@ -23,6 +23,10 @@ final class Database
     private array $families = [];
     /** @var array<string, string> lower-cased name => name */
     private array $droppedTables = [];
+    /** @var array<string, string> lower-cased name => name; dropped unless declared (DBML history) */
+    private array $historicalDroppedTables = [];
+    /** @var list<string> */
+    private array $notices = [];
 
     /** @param Closure(Table): void $definition */
     public function table(string $name, Closure $definition): Table
@@ -91,6 +95,43 @@ final class Database
         }
     }
 
+    /**
+     * A table that was dropped at some point, recorded as history: it is dropped when it exists,
+     * unless a table with that name is declared again (then the declaration wins, with a notice).
+     */
+    public function droppedTableInHistory(string ...$names): void
+    {
+        foreach ($names as $name) {
+            $this->historicalDroppedTables[strtolower($name)] = $name;
+        }
+    }
+
+    /** Something the definition wants the plan to mention. */
+    public function notice(string $notice): void
+    {
+        $this->notices[] = $notice;
+    }
+
+    /** @return list<string> */
+    public function notices(): array
+    {
+        $notices = $this->notices;
+
+        foreach ($this->historicalDroppedTables as $key => $name) {
+            if (isset($this->tables[$key]) || $this->familyOf($name) !== null) {
+                $notices[] = sprintf('Table %s is recorded as dropped but is declared again; the declaration wins.', $name);
+            }
+        }
+
+        foreach ($this->tables as $table) {
+            foreach ($table->redeclaredColumns() as $column) {
+                $notices[] = sprintf('Column %s.%s is recorded as dropped but is declared again; the declaration wins.', $table->name, $column);
+            }
+        }
+
+        return $notices;
+    }
+
     /** @return list<Table> */
     public function tables(): array
     {
@@ -111,7 +152,15 @@ final class Database
     /** @return list<string> */
     public function droppedTables(): array
     {
-        return array_values($this->droppedTables);
+        $dropped = $this->droppedTables;
+
+        foreach ($this->historicalDroppedTables as $key => $name) {
+            if (! isset($this->tables[$key]) && $this->familyOf($name) === null) {
+                $dropped[$key] ??= $name;
+            }
+        }
+
+        return array_values($dropped);
     }
 
     public function familyOf(string $tableName): ?TableFamily
