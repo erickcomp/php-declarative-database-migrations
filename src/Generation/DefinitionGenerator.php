@@ -47,7 +47,7 @@ final class DefinitionGenerator
         $platform       = $this->connection->getDatabasePlatform();
         $schemaManager  = $this->connection->createSchemaManager();
         $namer          = new IdentifierNamer($platform instanceof AbstractMySQLPlatform ? 64 : 63);
-        $writer         = new TableWriter($platform, $namer, $this->defaultCollation($platform));
+        $writer         = new TableWriter($platform, $namer, $this->defaultCollation($platform), $this->config->nullableByDefault);
         $only           = $options->tables === [] ? null : new NameMatcher($options->tables);
         $dropped        = array_flip(array_map(strtolower(...), $declared?->droppedTables() ?? []));
         $tables         = [];
@@ -100,7 +100,10 @@ final class DefinitionGenerator
         }
 
         $header   = $this->header($platform, $now);
-        $database = new Database();
+        $phpHeader = $header . "\n" . ($this->config->nullableByDefault
+            ? '// Columns accept NULL unless they say notNull() (php.nullable_by_default is on).'
+            : '// Columns are NOT NULL unless they say nullable() (php.nullable_by_default is off).');
+        $database = new Database($this->config->nullableByDefault);
         $files    = [];
         $contents = [];
         $byFile   = [];
@@ -116,7 +119,7 @@ final class DefinitionGenerator
 
             array_push($notices, ...$code->notes);
 
-            $files[$file]    = self::renderTable($name, $code, $header);
+            $files[$file]    = self::renderTable($name, $code, $phpHeader);
             $contents[$file] = [$name];
             $database->table($name, static fn (Table $t) => $code->applyTo($t));
         }
@@ -126,7 +129,7 @@ final class DefinitionGenerator
 
             array_push($notices, ...$family->template->notes);
 
-            $files[$file]    = self::renderFamily($family, $header);
+            $files[$file]    = self::renderFamily($family, $phpHeader);
             $contents[$file] = $family->tables;
             $byFile[$file]   = $family;
             $definition = $database->family(

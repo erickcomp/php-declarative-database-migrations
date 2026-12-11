@@ -31,7 +31,12 @@ final class Table
     /** @var array<string, array<string, mixed>> platform family => options */
     public private(set) array $platformOptions = [];
 
-    public function __construct(public readonly string $name)
+    /**
+     * @param bool $nullableByDefault whether columns accept NULL unless they say notNull()
+     *                                (SQL's and DBML's rule); false gives Laravel's rule, where
+     *                                columns are NOT NULL unless they say nullable()
+     */
+    public function __construct(public readonly string $name, public readonly bool $nullableByDefault = true)
     {
         if ($name === '') {
             throw new DefinitionException('A table needs a name.');
@@ -58,7 +63,7 @@ final class Table
     /** Auto-increment unsigned bigint primary key. */
     public function id(string $name = 'id'): Column
     {
-        $column = $this->column($name, 'bigint')->unsigned()->autoIncrement();
+        $column = $this->column($name, 'bigint')->unsigned()->autoIncrement()->notNull();
         $this->primary([$name]);
 
         return $column;
@@ -66,7 +71,7 @@ final class Table
 
     public function increments(string $name): Column
     {
-        $column = $this->column($name, 'integer')->unsigned()->autoIncrement();
+        $column = $this->column($name, 'integer')->unsigned()->autoIncrement()->notNull();
         $this->primary([$name]);
 
         return $column;
@@ -351,6 +356,16 @@ final class Table
     {
         if ($this->columns === []) {
             throw new DefinitionException(sprintf('Table "%s" has no columns.', $this->name));
+        }
+
+        foreach ($this->columns as $column) {
+            if ($column->backfill !== null && ! $column->deprecated && ! $column->isNotNull()) {
+                throw new DefinitionException(sprintf(
+                    'Column "%s.%s" has a backfill but accepts NULL; add notNull(), or remove the backfill.',
+                    $this->name,
+                    $column->name,
+                ));
+            }
         }
 
         $referenced = $this->primaryKey ?? [];

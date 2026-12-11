@@ -20,21 +20,26 @@ use RecursiveIteratorIterator;
  */
 final class DefinitionLoader
 {
-    /** @param bool $dbmlExplicitNullability every DBML column must say "null" or "not null" */
-    public function __construct(private readonly bool $dbmlExplicitNullability = false)
-    {
+    /**
+     * @param bool $dbmlExplicitNullability every DBML column must say "null" or "not null"
+     * @param bool $nullableByDefault       PHP definitions: columns accept NULL unless they say notNull()
+     */
+    public function __construct(
+        private readonly bool $dbmlExplicitNullability = false,
+        private readonly bool $nullableByDefault = true,
+    ) {
     }
 
     /** With the DBML options of the configuration. */
     public static function for(Config $config): self
     {
-        return new self($config->dbmlExplicitNullability);
+        return new self($config->dbmlExplicitNullability, $config->nullableByDefault);
     }
 
     /** @param list<string> $paths */
     public function load(array $paths): Database
     {
-        $database = new Database();
+        $database = new Database($this->nullableByDefault);
 
         foreach ($paths as $path) {
             foreach ($this->filesIn($path) as $file) {

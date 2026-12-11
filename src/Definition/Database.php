@@ -19,6 +19,7 @@ final class Database
 {
     /** @var array<string, Table> keyed by lower-cased name */
     private array $tables = [];
+
     /** @var array<string, TableFamily> keyed by lower-cased family name */
     private array $families = [];
     /** @var array<string, string> lower-cased name => name */
@@ -27,6 +28,14 @@ final class Database
     private array $historicalDroppedTables = [];
     /** @var list<string> */
     private array $notices = [];
+
+    /**
+     * @param bool $nullableByDefault whether columns accept NULL unless they say notNull(), as in
+     *                                SQL and DBML (default); false gives Laravel's rule
+     */
+    public function __construct(public readonly bool $nullableByDefault = true)
+    {
+    }
 
     /** @param Closure(Table): void $definition */
     public function table(string $name, Closure $definition): Table
@@ -41,7 +50,7 @@ final class Database
             throw new DefinitionException(sprintf('Table "%s" is both defined and dropped.', $name));
         }
 
-        $table = new Table($name);
+        $table = new Table($name, $this->nullableByDefault);
         $definition($table);
 
         return $this->tables[$key] = $table;
@@ -77,7 +86,7 @@ final class Database
             throw new DefinitionException(sprintf('Family "%s" is defined twice.', $name));
         }
 
-        $template = new Table($name);
+        $template = new Table($name, $this->nullableByDefault);
         $definition($template);
 
         return $this->families[$key] = new TableFamily($name, $pattern, $template);

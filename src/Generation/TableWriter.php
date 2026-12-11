@@ -36,6 +36,8 @@ final readonly class TableWriter
         private IdentifierNamer $namer,
         /** Collation that columns get when they do not set one (SQL Server: the database collation). */
         private ?string $defaultCollation = null,
+        /** Whether the definitions read columns as nullable unless they say notNull(). */
+        private bool $nullableByDefault = true,
     ) {
         $this->builder = new TableBuilder($platform, $namer);
     }
@@ -306,11 +308,14 @@ final readonly class TableWriter
 
         $bases[] = [$explicit, false];
 
-        $modifiers = [];
-
-        if (! $column->getNotnull()) {
-            $modifiers[] = ['nullable', []];
-        }
+        // Shortest first: id() is already NOT NULL, so notNull() is only added when needed.
+        $modifierSets = match (true) {
+            $this->nullableByDefault && $column->getNotnull()     => [[], [['notNull', []]]],
+            $this->nullableByDefault                              => [[]],
+            $column->getNotnull()                                 => [[]],
+            default                                               => [[['nullable', []]]],
+        };
+        $modifiers = $modifierSets[array_key_last($modifierSets)];
 
         $defaults = $this->defaults($column, $type);
         $after    = [];
@@ -335,11 +340,13 @@ final readonly class TableWriter
         }
 
         foreach ($bases as [$base, $consumesPk]) {
-            foreach ($defaults as $default) {
-                $calls = [...$base, ...$modifiers, ...$default, ...$after];
+            foreach ($modifierSets as $modifierSet) {
+                foreach ($defaults as $default) {
+                    $calls = [...$base, ...$modifierSet, ...$default, ...$after];
 
-                if ($this->sameColumn($column, $calls, $tableCharset, $tableCollation)) {
-                    return [$calls, $consumesPk, true];
+                    if ($this->sameColumn($column, $calls, $tableCharset, $tableCollation)) {
+                        return [$calls, $consumesPk, true];
+                    }
                 }
             }
         }
@@ -434,7 +441,7 @@ final readonly class TableWriter
      */
     private function sameColumn(DbalColumn $actual, array $calls, ?string $tableCharset, ?string $tableCollation): bool
     {
-        $scratch = new Table('ddm_scratch');
+        $scratch = new Table('ddm_scratch', $this->nullableByDefault);
 
         try {
             (new Statement($calls))->apply($scratch);

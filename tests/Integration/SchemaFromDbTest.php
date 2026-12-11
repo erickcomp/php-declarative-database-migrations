@@ -49,7 +49,7 @@ final class SchemaFromDbTest extends IntegrationTestCase
             $this->connection->executeStatement($sql);
         }
 
-        $result = $this->generateAndCheck();
+        $result = $this->generateAndCheck(config: new Config(nullableByDefault: false));
         $users  = $result->files['users.php'];
         $posts  = $result->files['posts.php'];
 
@@ -62,6 +62,19 @@ final class SchemaFromDbTest extends IntegrationTestCase
         self::assertStringContainsString("->constrained()->cascadeOnDelete()", $posts);
         self::assertStringContainsString("\$t->index(['user_id', 'published_at']);", $posts);
         self::assertSame(['posts.php', 'users.php'], array_keys($result->files));
+    }
+
+    public function testNullableByDefaultWritesNotNullInstead(): void
+    {
+        foreach ($this->legacySchema() as $sql) {
+            $this->connection->executeStatement($sql);
+        }
+
+        $users = $this->generateAndCheck()->files['users.php'];
+
+        self::assertStringContainsString('// Columns accept NULL unless they say notNull()', $users);
+        self::assertStringContainsString("\$t->string('status', 20)->notNull()->default('active')", $users);
+        self::assertStringNotContainsString('->nullable()', $users);
     }
 
     public function testFamilyIsSuggestedAndOldInstancesThatDifferAreFrozen(): void
@@ -220,7 +233,7 @@ final class SchemaFromDbTest extends IntegrationTestCase
         }
 
         // What `ddm plan` would do with the written files.
-        $plan = $this->plan((new DefinitionLoader())->load([$this->dir]), $config, $this->now);
+        $plan = $this->plan(DefinitionLoader::for($config)->load([$this->dir]), $config, $this->now);
 
         self::assertTrue($plan->isEmpty(), "Expected an empty plan right after generating, got:\n" . $plan->toText() . "\n\n" . implode("\n\n", $result->files));
 

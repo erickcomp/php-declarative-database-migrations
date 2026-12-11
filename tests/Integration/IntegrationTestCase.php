@@ -72,9 +72,10 @@ abstract class IntegrationTestCase extends TestCase
     }
 
     /** @param Closure(Database): void $definition */
-    protected function define(Closure $definition): Database
+    /** Most tests are written with Laravel's rule (NOT NULL unless nullable()); pass true for SQL's. */
+    protected function define(Closure $definition, bool $nullableByDefault = false): Database
     {
-        $database = new Database();
+        $database = new Database($nullableByDefault);
         $definition($database);
         $database->validate();
 

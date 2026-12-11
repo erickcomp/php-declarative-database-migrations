@@ -77,8 +77,8 @@ dropped Table produtos {
 
 ## Plain DBML
 
-A column without `not null` is nullable, as DBML says (PHP definitions default to NOT NULL);
-`pk` implies NOT NULL. The package keeps DBML's rule so that the diagram, dbdocs and converters
+A column without `not null` is nullable, as DBML says and as PHP definitions do by default
+(unless `php.nullable_by_default` is off, as in the Laravel bridge); `pk` implies NOT NULL. The package keeps DBML's rule so that the diagram, dbdocs and converters
 read the same schema as the database.
 
 To avoid a forgotten `not null`, turn on explicit nullability in the configuration:
@@ -123,7 +123,7 @@ Any other type is an error.
 | --- | --- |
 | `pk` | `->primary()`; composite keys with `indexes { (a, b) [pk] }` |
 | `increment` | `->autoIncrement()` |
-| `not null` / `null` | no `->nullable()` / `->nullable()` |
+| `not null` / `null` | `->notNull()` / `->nullable()` |
 | `unique` | `->unique()`, Laravel-style name |
 | `default: 10`, `'x'`, `true`, `false`, `null` | `->default(...)` |
 | ``default: `now()` `` or `` `CURRENT_TIMESTAMP` `` | `->useCurrent()`; other expressions are errors |
@@ -232,7 +232,7 @@ be removed. Dates in `at` are free text (`YYYY-MM-DD` recommended) and are not c
 | --- | --- |
 | `$s->table('t', fn ...)` | `Table t { ... }` |
 | `id()`, `increments()` | `id "bigint unsigned" [pk, increment]`, `id int [pk, increment]` |
-| `nullable`, `default`, `useCurrent`, `autoIncrement`, `comment` | `null`, `default`, ``default: `now()` ``, `increment`, `note` |
+| `notNull`, `nullable`, `default`, `useCurrent`, `autoIncrement`, `comment` | `not null`, `null`, `default`, ``default: `now()` ``, `increment`, `note` |
 | `unsigned`, `charset`, `collation`, `fixed` | `"type unsigned"`, or `options { c [...] }` in `@ddm` |
 | `unique`, `index`, `primary` | `unique`, `pk`, `indexes` |
 | `fullText()` | `indexes { (cols) [fulltext] }` in `@ddm` |

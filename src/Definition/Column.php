@@ -17,7 +17,7 @@ final class Column
     public private(set) ?int $scale = null;
     public private(set) bool $unsigned = false;
     public private(set) bool $fixed = false;
-    public private(set) bool $nullable = false;
+    public private(set) bool $nullable;
     public private(set) bool $hasDefault = false;
     public private(set) mixed $default = null;
     public private(set) bool $defaultIsCurrentTimestamp = false;
@@ -44,6 +44,8 @@ final class Column
         if ($name === '') {
             throw new DefinitionException(sprintf('Table "%s" has a column without a name.', $table->name));
         }
+
+        $this->nullable = $table->nullableByDefault;
     }
 
     public function length(?int $length): self
@@ -73,6 +75,12 @@ final class Column
         $this->fixed = $fixed;
 
         return $this;
+    }
+
+    /** The opposite of nullable(); needed when columns are nullable by default. */
+    public function notNull(): self
+    {
+        return $this->nullable(false);
     }
 
     public function nullable(bool $nullable = true): self
@@ -221,7 +229,11 @@ final class Column
     /** True when the column is NOT NULL in its final state. */
     public function isNotNull(): bool
     {
-        return ! $this->nullable && ! $this->deprecated;
+        if ($this->deprecated) {
+            return false;
+        }
+
+        return ! $this->nullable || in_array(strtolower($this->name), array_map(strtolower(...), $this->table->primaryKey ?? []), true);
     }
 
     private static function guessReferencedTable(string $column): string
