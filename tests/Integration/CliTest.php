@@ -6,6 +6,8 @@ namespace ErickComp\DeclarativeDatabaseMigrations\Tests\Integration;
 
 use ErickComp\DeclarativeDatabaseMigrations\Console\ApplyCommand;
 use ErickComp\DeclarativeDatabaseMigrations\Console\HistoryCommand;
+use ErickComp\DeclarativeDatabaseMigrations\Console\PatchesCommand;
+use ErickComp\DeclarativeDatabaseMigrations\Console\PatchesMarkAppliedCommand;
 use ErickComp\DeclarativeDatabaseMigrations\Console\PlanCommand;
 use ErickComp\DeclarativeDatabaseMigrations\Console\SchemaFromDbCommand;
 use ErickComp\DeclarativeDatabaseMigrations\Dbml\DbmlException;
@@ -70,7 +72,10 @@ final class CliTest extends IntegrationTestCase
     private function command(string $command, array $input): CommandTester
     {
         $application = new Application();
-        $application->addCommands([new PlanCommand(), new ApplyCommand(), new HistoryCommand(), new SchemaFromDbCommand()]);
+        $application->addCommands([
+            new PlanCommand(), new ApplyCommand(), new HistoryCommand(), new SchemaFromDbCommand(),
+            new PatchesCommand(), new PatchesMarkAppliedCommand(),
+        ]);
         $application->setAutoExit(false);
 
         $tester = new CommandTester($application->find($command));
@@ -111,6 +116,52 @@ final class CliTest extends IntegrationTestCase
 
         $this->expectException(StalePlan::class);
         $this->command('apply', ['plan' => $file]);
+    }
+
+    public function testDataPatchesFromDatabasePatches(): void
+    {
+        $patches = $this->dir . '/database/patches';
+        mkdir($patches, 0o777, true);
+
+        $patch = static fn (string $name): string => <<<PHP
+            <?php
+            use Doctrine\\DBAL\\Connection;
+            use ErickComp\\DeclarativeDatabaseMigrations\\Patch\\{DataPatch, PatchPhase};
+
+            return new class extends DataPatch {
+                public function phase(): PatchPhase { return PatchPhase::AfterSchema; }
+                public function apply(Connection \$db): void { \$db->insert('tags', ['name' => '{$name}']); }
+            };
+            PHP;
+
+        file_put_contents($patches . '/2026_12_11_seed_tags.php', $patch('seeded'));
+        file_put_contents($patches . '/2026_12_12_done_by_hand.php', $patch('by hand'));
+
+        try {
+            $list = $this->command('patches', []);
+            self::assertMatchesRegularExpression('/2026_12_11_seed_tags\s+\|\s+pending\s+\|\s+after schema/', $list->getDisplay());
+            self::assertStringContainsString('2 pending: they run on the next apply.', $list->getDisplay());
+
+            $mark = $this->command('patches:mark-applied', ['patches' => ['2026_12_12_done_by_hand']]);
+            self::assertStringContainsString('2026_12_12_done_by_hand marked as applied', $mark->getDisplay());
+
+            $plan = $this->command('plan', ['--exit-code' => true]);
+            self::assertStringContainsString('[patch after schema] data patch 2026_12_11_seed_tags', $plan->getDisplay());
+            self::assertStringNotContainsString('done_by_hand', $plan->getDisplay());
+
+            self::assertSame(0, $this->command('apply', ['--force' => true])->getStatusCode());
+            self::assertSame(['seeded'], $this->connection->fetchFirstColumn('SELECT name FROM tags'));
+            self::assertSame(0, $this->command('plan', ['--exit-code' => true])->getStatusCode());
+
+            $list = $this->command('patches', [])->getDisplay();
+            self::assertMatchesRegularExpression('/2026_12_11_seed_tags\s+\|\s+applied\s+\|\s+after schema\s+\|[^|]+\|\s+#\d+/', $list);
+            self::assertMatchesRegularExpression('/2026_12_12_done_by_hand\s+\|\s+marked/', $list);
+            self::assertStringContainsString('No pending data patches.', $list);
+        } finally {
+            array_map('unlink', glob($patches . '/*.php') ?: []);
+            @rmdir($patches);
+            @rmdir($this->dir . '/database');
+        }
     }
 
     public function testLiveApplyAndExitCode(): void

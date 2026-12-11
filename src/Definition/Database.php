@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace ErickComp\DeclarativeDatabaseMigrations\Definition;
 
 use Closure;
+use ErickComp\DeclarativeDatabaseMigrations\Patch\DataPatch;
+use ErickComp\DeclarativeDatabaseMigrations\Patch\DeclaredPatch;
+use ReflectionClass;
 
 /**
  * Root of a schema definition. Definition files return a closure that receives it:
@@ -28,6 +31,8 @@ final class Database
     private array $historicalDroppedTables = [];
     /** @var list<string> */
     private array $notices = [];
+    /** @var array<string, DeclaredPatch> keyed by id */
+    private array $dataPatches = [];
 
     /**
      * @param bool $nullableByDefault whether columns accept NULL unless they say notNull(), as in
@@ -139,6 +144,38 @@ final class Database
         }
 
         return $notices;
+    }
+
+    /**
+     * Registers a data patch. Patch files in the "patches" paths are registered by the loader,
+     * with the file name as id; in code, the hash defaults to the one of the file of its class.
+     */
+    public function dataPatch(string $id, DataPatch $patch, ?string $hash = null, ?string $file = null): void
+    {
+        if ($id === '' || mb_strlen($id) > 190) {
+            throw new DefinitionException(sprintf('Data patch id "%s" must have 1 to 190 characters.', $id));
+        }
+
+        if (isset($this->dataPatches[$id])) {
+            throw new DefinitionException(sprintf(
+                'Data patch "%s" is defined twice%s.',
+                $id,
+                $file !== null && $this->dataPatches[$id]->file !== null ? sprintf(' (%s and %s)', $this->dataPatches[$id]->file, $file) : '',
+            ));
+        }
+
+        if ($hash === null) {
+            $classFile = (new ReflectionClass($patch))->getFileName();
+            $hash      = $classFile !== false ? (string) hash_file('sha256', $classFile) : hash('sha256', $patch::class);
+        }
+
+        $this->dataPatches[$id] = new DeclaredPatch($id, $patch, $hash, $file);
+    }
+
+    /** @return array<string, DeclaredPatch> keyed by id, in the order they were registered */
+    public function dataPatches(): array
+    {
+        return $this->dataPatches;
     }
 
     /** @return list<Table> */
