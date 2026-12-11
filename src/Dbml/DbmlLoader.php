@@ -46,6 +46,11 @@ final class DbmlLoader
     /** @var array<string, Table> lower-cased name => table defined or extended by this file */
     private array $tables = [];
 
+    /** @param bool $explicitNullability every column must say "null" or "not null" (pk counts as not null) */
+    public function __construct(private readonly bool $explicitNullability = false)
+    {
+    }
+
     public function loadFile(string $path, Database $database): void
     {
         $source = file_get_contents($path);
@@ -267,6 +272,13 @@ final class DbmlLoader
                 'check' => throw $this->error($setting->line, $setting->column, 'check is not supported yet (it comes with check constraints).'),
                 default => null, // custom properties and visual settings
             };
+        }
+
+        if ($this->explicitNullability && ! $pk && ! $settings->has('not null') && ! $settings->has('null')) {
+            throw $this->error($node->line, $node->column, sprintf(
+                'Column %s must say "null" or "not null" (dbml.explicit_nullability is on).',
+                $node->name,
+            ));
         }
 
         $column->nullable(! $pk && ! $settings->has('not null'));

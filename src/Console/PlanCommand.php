@@ -31,7 +31,7 @@ final class PlanCommand extends Command
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
         $file       = ConfigFile::load((string) $input->getOption('config'));
-        $loader     = new DefinitionLoader();
+        $loader     = DefinitionLoader::for($file->config);
         $database   = $loader->load($file->config->paths);
         $connection = $file->connection();
         $plan       = (new Planner($connection, $file->config))->plan($database);

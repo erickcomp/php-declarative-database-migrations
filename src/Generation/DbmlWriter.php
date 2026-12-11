@@ -16,6 +16,11 @@ use ErickComp\DeclarativeDatabaseMigrations\Definition\TableFamily;
  */
 final class DbmlWriter
 {
+    /** @param bool $explicitNullability write "null" on nullable columns too */
+    public function __construct(private readonly bool $explicitNullability = false)
+    {
+    }
+
     /** @var list<string> enum blocks */
     private array $enums = [];
     /** @var list<string> Ref lines */
@@ -131,6 +136,8 @@ final class DbmlWriter
 
             if ($key !== $singlePk && $column->isNotNull()) {
                 $settings[] = 'not null';
+            } elseif ($this->explicitNullability && ! $column->isNotNull()) {
+                $settings[] = 'null';
             }
 
             if (isset($unique[$key])) {

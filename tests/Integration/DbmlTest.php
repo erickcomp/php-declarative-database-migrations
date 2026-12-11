@@ -430,6 +430,35 @@ final class DbmlTest extends IntegrationTestCase
         $this->assertConverged($php, now: $now);
     }
 
+    public function testExplicitNullabilityWriterRoundTrip(): void
+    {
+        $php = $this->define(static function (Database $s): void {
+            $s->table('notes', static function (Table $t): void {
+                $t->id();
+                $t->string('title', 80);
+                $t->text('body')->nullable();
+            });
+        });
+
+        $dbml = (new DbmlWriter(explicitNullability: true))->write($php);
+
+        self::assertStringContainsString('title varchar(80) [not null]', $dbml);
+        self::assertStringContainsString('body text [null]', $dbml);
+
+        $database = new Database();
+        (new DbmlLoader(explicitNullability: true))->load($dbml, 'schema.dbml', $database);
+        self::assertSame($this->plan($php)->toSql(), $this->plan($database)->toSql());
+    }
+
+    public function testPlanSaysWhenAColumnBecomesNullable(): void
+    {
+        $this->apply($this->load("Table notes {\n  id int [pk]\n  title varchar(80) [not null]\n}"));
+
+        $plan = $this->plan($this->load("Table notes {\n  id int [pk]\n  title varchar(80)\n}"));
+
+        self::assertSame(['alter table notes: modify column title (now nullable)'], array_map(static fn ($s) => $s->description, $plan->steps));
+    }
+
     public function testDbmlAndPhpFilesLoadTogether(): void
     {
         $dir = sys_get_temp_dir() . '/ddm-dbml-' . bin2hex(random_bytes(4));

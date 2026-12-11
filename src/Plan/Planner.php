@@ -784,7 +784,8 @@ final class Planner
         foreach ($diff->getChangedColumns() as $columnDiff) {
             $parts[] = $columnDiff->hasNameChanged()
                 ? sprintf('rename column %s to %s', Names::column($columnDiff->getOldColumn()), Names::column($columnDiff->getNewColumn()))
-                : 'modify column ' . Names::column($columnDiff->getNewColumn());
+                : 'modify column ' . Names::column($columnDiff->getNewColumn())
+                    . ($columnDiff->getOldColumn()->getNotnull() && ! $columnDiff->getNewColumn()->getNotnull() ? ' (now nullable)' : '');
         }
 
         foreach ($diff->getDroppedColumns() as $column) {

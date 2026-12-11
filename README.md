@@ -170,7 +170,8 @@ dropped Table produtos
 ```
 
 Renames and drops stay in the file for good and are idempotent. In DBML a column without
-`not null` is nullable. The full reference, with the type mapping and the PHP equivalent of every
+`not null` is nullable, as in every DBML tool; `'dbml' => ['explicit_nullability' => true]` makes
+each column say `null` or `not null`, and the plan flags any column that would become nullable. The full reference, with the type mapping and the PHP equivalent of every
 feature, is in [docs/dbml.md](docs/dbml.md).
 
 ## Configuration and CLI
@@ -189,6 +190,7 @@ return [
     ],
     'state_table'  => 'ddm_schema_state',      // default; always ignored by the planner
     'lock_timeout' => 60,                      // seconds an apply waits for another one
+    'dbml'         => ['explicit_nullability' => false],  // true: every DBML column says null or not null
 ];
 ```
 

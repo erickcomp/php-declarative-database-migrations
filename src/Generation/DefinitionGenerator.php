@@ -220,9 +220,9 @@ final class DefinitionGenerator
             array_unshift($groups, [$plain, $options->dbmlFile, null]);
         }
 
-        $code   = (new DbmlWriter())->write($database, $comments);
+        $code   = (new DbmlWriter($this->config->dbmlExplicitNullability))->write($database, $comments);
         $parsed = new Database();
-        (new DbmlLoader())->load($code, $options->dbmlFile, $parsed);
+        (new DbmlLoader($this->config->dbmlExplicitNullability))->load($code, $options->dbmlFile, $parsed);
         $parsed->validate();
 
         return new GenerationResult(

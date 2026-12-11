@@ -38,7 +38,7 @@ final class ApplyCommand extends Command
         $file     = ConfigFile::load((string) $input->getOption('config'));
         $planFile = $input->getArgument('plan');
         $saved    = is_string($planFile) && $planFile !== '' ? SavedPlan::read($planFile) : null;
-        $loader   = new DefinitionLoader();
+        $loader   = DefinitionLoader::for($file->config);
         $database = $loader->load($file->config->paths);
         $migrator = new Migrator($file->connection(), $file->config);
 

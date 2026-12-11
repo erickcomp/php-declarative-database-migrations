@@ -209,6 +209,27 @@ final class DbmlLoaderTest extends TestCase
     }
 
     /** @return iterable<string, array{string, string}> */
+    public function testExplicitNullabilityRequiresNullOrNotNull(): void
+    {
+        $dbml = "Table t {\n  id int [pk]\n  a varchar(10) [not null]\n  b varchar(10) [null]\n  c varchar(10)\n}";
+
+        try {
+            (new DbmlLoader(explicitNullability: true))->load($dbml, 'schema.dbml', new Database());
+            self::fail('Expected a DbmlException.');
+        } catch (DbmlException $e) {
+            self::assertStringContainsString('schema.dbml:5:3: Column c must say "null" or "not null"', $e->getMessage());
+        }
+
+        $database = new Database();
+        (new DbmlLoader(explicitNullability: true))->load(str_replace('c varchar(10)', 'c varchar(10) [null]', $dbml), 'schema.dbml', $database);
+        $table = $database->getTable('t');
+        self::assertNotNull($table);
+        self::assertSame([true, true, false, false], array_map(static fn ($c) => $c->isNotNull(), array_values($table->columns())));
+
+        // Off by default: DBML's own rule, nullable unless "not null".
+        $this->load($dbml);
+    }
+
     public static function invalid(): iterable
     {
         yield 'unknown type' => ["Table t {\n  id int\n  x geometry\n}", 'schema.dbml:3:3: Unknown type "geometry"'];

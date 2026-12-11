@@ -78,7 +78,18 @@ dropped Table produtos {
 ## Plain DBML
 
 A column without `not null` is nullable, as DBML says (PHP definitions default to NOT NULL);
-`pk` implies NOT NULL.
+`pk` implies NOT NULL. The package keeps DBML's rule so that the diagram, dbdocs and converters
+read the same schema as the database.
+
+To avoid a forgotten `not null`, turn on explicit nullability in the configuration:
+
+```php
+'dbml' => ['explicit_nullability' => true],
+```
+
+Every column (except `pk` ones) must then say `null` or `not null`, or loading fails with the file
+and line; `schema-from-db --format=dbml` writes both. Either way, when a column that is NOT NULL in
+the database would become nullable, the plan says so: `modify column title (now nullable)`.
 
 ### Types
 

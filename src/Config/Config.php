@@ -27,6 +27,8 @@ final readonly class Config
         public string $stateTable = self::DEFAULT_STATE_TABLE,
         /** Seconds apply waits for another apply on the same database to finish. */
         public int $lockTimeout = self::DEFAULT_LOCK_TIMEOUT,
+        /** Every column in .dbml files must say "null" or "not null" (pk counts as not null). */
+        public bool $dbmlExplicitNullability = false,
     ) {
         $this->ignore = new NameMatcher([...$ignore, $stateTable]);
     }
@@ -35,7 +37,8 @@ final readonly class Config
      * Builds the configuration from an array, as returned by a config file:
      *
      *     ['paths' => [...], 'ignore' => [...], 'undeclared' => ['tables' => 'report', ...],
-     *      'state_table' => 'ddm_schema_state', 'lock_timeout' => 60]
+     *      'state_table' => 'ddm_schema_state', 'lock_timeout' => 60,
+     *      'dbml' => ['explicit_nullability' => false]]
      *
      * @param array<string, mixed> $config
      */
@@ -62,6 +65,12 @@ final readonly class Config
             };
         };
 
+        $dbml = $config['dbml'] ?? [];
+
+        if (! is_array($dbml)) {
+            throw new DefinitionException('"dbml" must be an array.');
+        }
+
         return new self(
             paths: array_values((array) ($config['paths'] ?? [])),
             ignore: array_values((array) ($config['ignore'] ?? [])),
@@ -71,6 +80,7 @@ final readonly class Config
             undeclaredForeignKeys: $policy('foreign_keys', UndeclaredPolicy::Prune),
             stateTable: (string) ($config['state_table'] ?? self::DEFAULT_STATE_TABLE),
             lockTimeout: (int) ($config['lock_timeout'] ?? self::DEFAULT_LOCK_TIMEOUT),
+            dbmlExplicitNullability: (bool) ($dbml['explicit_nullability'] ?? false),
         );
     }
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ErickComp\DeclarativeDatabaseMigrations\Loader;
 
 use Closure;
+use ErickComp\DeclarativeDatabaseMigrations\Config\Config;
 use ErickComp\DeclarativeDatabaseMigrations\Dbml\DbmlLoader;
 use ErickComp\DeclarativeDatabaseMigrations\Definition\Database;
 use ErickComp\DeclarativeDatabaseMigrations\Definition\DefinitionException;
@@ -19,6 +20,17 @@ use RecursiveIteratorIterator;
  */
 final class DefinitionLoader
 {
+    /** @param bool $dbmlExplicitNullability every DBML column must say "null" or "not null" */
+    public function __construct(private readonly bool $dbmlExplicitNullability = false)
+    {
+    }
+
+    /** With the DBML options of the configuration. */
+    public static function for(Config $config): self
+    {
+        return new self($config->dbmlExplicitNullability);
+    }
+
     /** @param list<string> $paths */
     public function load(array $paths): Database
     {
@@ -27,7 +39,7 @@ final class DefinitionLoader
         foreach ($paths as $path) {
             foreach ($this->filesIn($path) as $file) {
                 if (self::isDbml($file)) {
-                    (new DbmlLoader())->loadFile($file, $database);
+                    (new DbmlLoader($this->dbmlExplicitNullability))->loadFile($file, $database);
 
                     continue;
                 }
