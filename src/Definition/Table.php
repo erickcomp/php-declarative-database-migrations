@@ -19,12 +19,24 @@ final class Table
     public private(set) ?array $primaryKey = null;
     /** @var array<string, true> keyed by lower-cased name */
     private array $droppedColumns = [];
-    public private(set) ?string $renamedFrom = null;
+    /** @var array<string, true> keyed by lower-cased name; dropped unless declared (DBML history) */
+    private array $historicalDroppedColumns = [];
+    /** @var list<string> names the table had before, oldest first */
+    public private(set) array $previousNames = [];
+    /** The most recent previous name. */
+    public ?string $renamedFrom {
+        get => $this->previousNames === [] ? null : $this->previousNames[array_key_last($this->previousNames)];
+    }
     public private(set) ?string $comment = null;
     /** @var array<string, array<string, mixed>> platform family => options */
     public private(set) array $platformOptions = [];
 
-    public function __construct(public readonly string $name)
+    /**
+     * @param bool $nullableByDefault whether columns accept NULL unless they say notNull()
+     *                                (SQL's and DBML's rule); false gives Laravel's rule, where
+     *                                columns are NOT NULL unless they say nullable()
+     */
+    public function __construct(public readonly string $name, public readonly bool $nullableByDefault = true)
     {
         if ($name === '') {
             throw new DefinitionException('A table needs a name.');
@@ -51,7 +63,7 @@ final class Table
     /** Auto-increment unsigned bigint primary key. */
     public function id(string $name = 'id'): Column
     {
-        $column = $this->column($name, 'bigint')->unsigned()->autoIncrement();
+        $column = $this->column($name, 'bigint')->unsigned()->autoIncrement()->notNull();
         $this->primary([$name]);
 
         return $column;
@@ -59,7 +71,7 @@ final class Table
 
     public function increments(string $name): Column
     {
-        $column = $this->column($name, 'integer')->unsigned()->autoIncrement();
+        $column = $this->column($name, 'integer')->unsigned()->autoIncrement()->notNull();
         $this->primary([$name]);
 
         return $column;
@@ -237,15 +249,43 @@ final class Table
         }
     }
 
-    public function renamedFrom(string $oldName): self
+    /**
+     * The table used to be called $oldNames (oldest first). A database that still has any of
+     * them is renamed straight to the current name.
+     */
+    public function renamedFrom(string ...$oldNames): self
     {
-        if (strcasecmp($oldName, $this->name) === 0) {
-            throw new DefinitionException(sprintf('Table "%s" cannot be renamed from itself.', $this->name));
+        foreach ($oldNames as $oldName) {
+            if (strcasecmp($oldName, $this->name) === 0) {
+                throw new DefinitionException(sprintf('Table "%s" cannot be renamed from itself.', $this->name));
+            }
+
+            if (! in_array($oldName, $this->previousNames, true)) {
+                $this->previousNames[] = $oldName;
+            }
         }
 
-        $this->renamedFrom = $oldName;
-
         return $this;
+    }
+
+    /**
+     * A column that was dropped at some point, recorded as history: it is dropped when it exists,
+     * unless the table declares a column with that name again (then the declaration wins).
+     */
+    public function droppedColumnInHistory(string ...$names): void
+    {
+        foreach ($names as $name) {
+            $this->historicalDroppedColumns[strtolower($name)] = true;
+        }
+    }
+
+    /** @return list<string> lower-cased names of history drops that a declared column overrides */
+    public function redeclaredColumns(): array
+    {
+        return array_values(array_filter(
+            array_keys($this->historicalDroppedColumns),
+            fn (string $key): bool => isset($this->columns[$key]),
+        ));
     }
 
     public function comment(?string $comment): self
@@ -292,19 +332,40 @@ final class Table
 
     public function isColumnDropped(string $name): bool
     {
-        return isset($this->droppedColumns[strtolower($name)]);
+        $key = strtolower($name);
+
+        return isset($this->droppedColumns[$key])
+            || (isset($this->historicalDroppedColumns[$key]) && ! isset($this->columns[$key]));
     }
 
     /** @return list<string> lower-cased names */
     public function droppedColumns(): array
     {
-        return array_keys($this->droppedColumns);
+        $dropped = $this->droppedColumns;
+
+        foreach ($this->historicalDroppedColumns as $key => $_) {
+            if (! isset($this->columns[$key])) {
+                $dropped[$key] = true;
+            }
+        }
+
+        return array_keys($dropped);
     }
 
     public function validate(): void
     {
         if ($this->columns === []) {
             throw new DefinitionException(sprintf('Table "%s" has no columns.', $this->name));
+        }
+
+        foreach ($this->columns as $column) {
+            if ($column->backfill !== null && ! $column->deprecated && ! $column->isNotNull()) {
+                throw new DefinitionException(sprintf(
+                    'Column "%s.%s" has a backfill but accepts NULL; add notNull(), or remove the backfill.',
+                    $this->name,
+                    $column->name,
+                ));
+            }
         }
 
         $referenced = $this->primaryKey ?? [];

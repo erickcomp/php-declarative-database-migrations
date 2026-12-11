@@ -18,12 +18,14 @@ final readonly class Plan
      * @param list<string> $warnings things that probably need attention (undeclared objects)
      * @param list<string> $notices    informational (family instances left as they are)
      * @param string|null  $schemaHash {@see SchemaFingerprint} of the database the plan was made from
+     * @param list<string> $skipped    destructive steps left out on purpose ({@see SkipDestructive}); still pending
      */
     public function __construct(
         array $steps,
         public array $warnings = [],
         public array $notices = [],
         public ?string $schemaHash = null,
+        public array $skipped = [],
     ) {
         usort($steps, static fn (Step $a, Step $b): int => $a->phase->value <=> $b->phase->value);
 
@@ -91,6 +93,10 @@ final readonly class Plan
                     $text  .= '   ' . $statement . ($params === [] ? '' : '  -- params: ' . json_encode($params)) . "\n";
                 }
             }
+        }
+
+        foreach ($this->skipped as $skipped) {
+            $text .= 'skipped (destructive, still pending): ' . $skipped . "\n";
         }
 
         foreach ($this->warnings as $warning) {

@@ -16,6 +16,8 @@ final readonly class GenerationResult
      * @param list<string>                $differences what a plan with the generated files would still change
      * @param Database                    $database    the generated definition, as the files declare it
      * @param array<string, FamilySuggestion> $families file name => family it declares
+     * @param list<array{list<string>, string, ?FamilySuggestion}> $groups tables, file, family: how the
+     *        summary lists them when several groups share one file (DBML); empty means one group per file
      */
     public function __construct(
         public array $files,
@@ -25,6 +27,7 @@ final readonly class GenerationResult
         public array $differences,
         public Database $database,
         public array $families = [],
+        public array $groups = [],
     ) {
     }
 
@@ -70,8 +73,15 @@ final readonly class GenerationResult
         $count         = array_sum(array_map(count(...), $this->contents));
         $lines         = [sprintf('Read %d table%s.', $count, $count === 1 ? '' : 's')];
 
-        foreach ($this->contents as $name => $tables) {
-            $family  = $this->families[$name] ?? null;
+        $groups = $this->groups;
+
+        if ($groups === []) {
+            foreach ($this->contents as $name => $tables) {
+                $groups[] = [$tables, $name, $this->families[$name] ?? null];
+            }
+        }
+
+        foreach ($groups as [$tables, $name, $family]) {
             $lines[] = sprintf(
                 '  %-40s -> %s%s',
                 implode(', ', $tables),

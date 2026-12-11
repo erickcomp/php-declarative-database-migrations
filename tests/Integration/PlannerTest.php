@@ -298,7 +298,7 @@ final class PlannerTest extends IntegrationTestCase
     /** @param \Closure(Database): void $more */
     private function blogWith(\Closure $more): Database
     {
-        $database = new Database();
+        $database = new Database(nullableByDefault: false);
         $database->table('users', static function (Table $t): void {
             $t->id();
             $t->string('email', 190)->unique();

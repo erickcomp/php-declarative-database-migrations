@@ -8,6 +8,7 @@ use ErickComp\DeclarativeDatabaseMigrations\Console\ApplyCommand;
 use ErickComp\DeclarativeDatabaseMigrations\Console\HistoryCommand;
 use ErickComp\DeclarativeDatabaseMigrations\Console\PlanCommand;
 use ErickComp\DeclarativeDatabaseMigrations\Console\SchemaFromDbCommand;
+use ErickComp\DeclarativeDatabaseMigrations\Dbml\DbmlException;
 use ErickComp\DeclarativeDatabaseMigrations\Execution\StalePlan;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Tester\CommandTester;
@@ -38,7 +39,7 @@ final class CliTest extends IntegrationTestCase
 
     protected function tearDown(): void
     {
-        foreach (glob($this->dir . '/{,schema/}*', GLOB_BRACE) ?: [] as $file) {
+        foreach (glob($this->dir . '/{,schema/,schema/*/}*', GLOB_BRACE) ?: [] as $file) {
             if (is_file($file)) {
                 unlink($file);
             }
@@ -166,5 +167,61 @@ final class CliTest extends IntegrationTestCase
 
         self::assertStringContainsString("\$s->table('notes'", $generate->getDisplay());
         self::assertFileDoesNotExist($this->dir . '/schema/notes.php');
+    }
+
+    public function testApplyLeavesNamedDestructiveStepsPending(): void
+    {
+        $this->command('apply', ['--force' => true]);
+        $this->writeSchema("\$t->id();\n\$t->dropColumn('name');");
+
+        $apply = $this->command('apply', ['--force' => true, '--skip-destructive' => 'tags.name']);
+
+        self::assertSame(0, $apply->getStatusCode(), $apply->getDisplay());
+        self::assertStringContainsString('skipped (destructive, still pending): drop column tags.name', $apply->getDisplay());
+        self::assertContains('name', $this->columnNames('tags'));
+
+        $all = $this->command('apply', ['--force' => true, '--skip-destructive-all' => true]);
+        self::assertSame(0, $all->getStatusCode(), $all->getDisplay());
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->command('apply', ['--force' => true, '--skip-destructive-all' => true, '--skip-destructive' => 'tags.name']);
+    }
+
+    public function testSchemaFromDbWritesOneDbmlFile(): void
+    {
+        $this->connection->executeStatement('CREATE TABLE notes (id INTEGER NOT NULL PRIMARY KEY, body VARCHAR(200) NULL)');
+
+        $generate = $this->command('schema-from-db', ['--format' => 'dbml', '--out' => $this->dir . '/schema/app.dbml']);
+
+        self::assertSame(0, $generate->getStatusCode(), $generate->getDisplay());
+        self::assertStringContainsString('shows no changes', $generate->getDisplay());
+        self::assertStringContainsString("Table notes {\n", (string) file_get_contents($this->dir . '/schema/app.dbml'));
+
+        $plan = $this->command('plan', []);
+        self::assertStringNotContainsString('notes', $plan->getDisplay());
+    }
+
+    public function testExplicitNullabilityFromTheConfigFile(): void
+    {
+        file_put_contents($this->dir . '/ddm.php', <<<'PHP'
+            <?php
+            return [
+                'connection' => static fn () => $GLOBALS['ddm_cli_test_connection'],
+                'paths'      => ['schema'],
+                'dbml'       => ['explicit_nullability' => true],
+            ];
+            PHP);
+
+        $this->connection->executeStatement('CREATE TABLE notes (id INTEGER NOT NULL PRIMARY KEY, body VARCHAR(200) NULL)');
+
+        $generate = $this->command('schema-from-db', ['--format' => 'dbml', '--tables' => 'notes']);
+        self::assertSame(0, $generate->getStatusCode(), $generate->getDisplay());
+        self::assertStringContainsString('body varchar(200) [null]', (string) file_get_contents($this->dir . '/schema/schema.dbml'));
+
+        file_put_contents($this->dir . '/schema/more.dbml', "Table more {\n  id int [pk]\n  memo text\n}\n");
+
+        $this->expectException(DbmlException::class);
+        $this->expectExceptionMessage('more.dbml:3:3: Column memo must say "null" or "not null"');
+        $this->command('plan', []);
     }
 }

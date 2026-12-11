@@ -1,6 +1,6 @@
 # Declarative Database Migrations for PHP
 
-Describe the schema you want in PHP; the package compares it with the live database,
+Describe the schema you want in PHP or [DBML](docs/dbml.md); the package compares it with the live database,
 shows a reviewable plan and applies it. Built on [Doctrine DBAL 4](https://www.doctrine-project.org/projects/dbal.html),
 tested on MySQL, MariaDB, PostgreSQL, SQLite and SQL Server.
 
@@ -16,6 +16,8 @@ tested on MySQL, MariaDB, PostgreSQL, SQLite and SQL Server.
   ahead of time, never dropped, past periods left untouched by default.
 - **NOT NULL columns on tables with data** get their values through `backfill()`, or the plan
   refuses to run.
+- **DBML as the source of truth.** `.dbml` files are read as definitions, with renames, drops,
+  backfills and families in `/* @ddm */` comments, so the file stays plain DBML.
 - Framework agnostic, with a [Laravel bridge](https://github.com/erickcomp/laravel-declarative-database-migrations).
 
 ## Requirements
@@ -40,6 +42,11 @@ PHP 8.4+, Doctrine DBAL 4.3+ and the PDO driver of your database.
 Definition files return a closure that receives a `Database`. Every `.php` file under the
 configured paths is loaded, in path order.
 
+Columns accept NULL unless they say `notNull()`, as in SQL and DBML. Primary key columns
+(`id()`, `primary()`) are always NOT NULL. To use Laravel's rule instead (NOT NULL unless
+`nullable()`), set `'php' => ['nullable_by_default' => false]`; the Laravel bridge does that by
+default. The rule applies to every PHP definition file; DBML files always follow DBML's.
+
 ```php
 // database/schema/users.php
 use ErickComp\DeclarativeDatabaseMigrations\Definition\{Database, Sql, Table};
@@ -47,11 +54,12 @@ use ErickComp\DeclarativeDatabaseMigrations\Definition\{Database, Sql, Table};
 return static function (Database $s): void {
     $s->table('users', function (Table $t) {
         $t->id();                                          // unsigned bigint, auto-increment, PK
-        $t->string('email', 190)->unique();                // index: users_email_unique
-        $t->string('full_name', 120)->renamedFrom('name'); // RENAME COLUMN, data kept
-        $t->string('status', 20)->default('active');
-        $t->boolean('is_vip')->backfill(false);            // NOT NULL, existing rows get false
-        $t->string('email_normalized', 190)->backfill(Sql::raw('LOWER(email)'));
+        $t->string('email', 190)->notNull()->unique();     // index: users_email_unique
+        $t->string('full_name', 120)->notNull()->renamedFrom('name'); // RENAME COLUMN, data kept
+        $t->string('nickname', 40);                        // nullable: no notNull()
+        $t->string('status', 20)->notNull()->default('active');
+        $t->boolean('is_vip')->notNull()->backfill(false); // existing rows get false
+        $t->string('email_normalized', 190)->notNull()->backfill(Sql::raw('LOWER(email)'));
         $t->string('legacy_code', 30)->deprecated();       // becomes nullable; drop it later
         $t->timestamps();
         $t->index(['status', 'created_at']);
@@ -63,9 +71,9 @@ return static function (Database $s): void {
 
     $s->table('posts', function (Table $t) {
         $t->id();
-        $t->foreignId('user_id')->constrained()->cascadeOnDelete();
-        $t->string('title');
-        $t->text('body')->nullable();
+        $t->foreignId('user_id')->notNull()->constrained()->cascadeOnDelete();
+        $t->string('title')->notNull();
+        $t->text('body');
         $t->timestamps();
     });
 
@@ -83,7 +91,7 @@ Index and foreign key names follow Laravel's convention (`users_email_unique`,
 `dateTimeTz`, `json`, `uuid`, `binary`, `foreignId`, `timestamps`, `softDeletes`, and
 `column($name, $dbalTypeName)` for any Doctrine DBAL type.
 
-Modifiers: `nullable`, `default`, `useCurrent`, `unsigned`, `autoIncrement`, `comment`,
+Modifiers: `notNull`, `nullable`, `default`, `useCurrent`, `unsigned`, `autoIncrement`, `comment`,
 `charset`, `collation`, `unique`, `index`, `primary`, `constrained`, `renamedFrom`,
 `deprecated`, `backfill`.
 
@@ -122,9 +130,9 @@ use ErickComp\DeclarativeDatabaseMigrations\Definition\Evolve;
 
 $s->family('log', 'log_{year}', function (Table $t) {
     $t->id();
-    $t->string('level', 10);
-    $t->text('message');
-    $t->dateTime('created_at');
+    $t->string('level', 10)->notNull();
+    $t->text('message')->notNull();
+    $t->dateTime('created_at')->notNull();
     $t->index(['level', 'created_at']);       // log_2026_level_created_at_index
 })
     ->ensureAhead(1)                           // current year and the next one always exist
@@ -138,6 +146,39 @@ $s->family('log', 'log_{year}', function (Table $t) {
   period and the following ones: past log tables are treated as immutable. Other instances that
   differ from the template are listed as notices.
 - Patterns: `{year}`, `{month}`, `{yearmonth}`, `{n}` and custom `{name:regex}` segments.
+
+## DBML definitions
+
+`.dbml` files in `paths` are definitions too, alongside `.php` files. Package-specific entries
+(renames with their history, drops, backfills, families, platform options, full-text indexes)
+go in `/* @ddm ... */` comments, so dbdiagram, dbdocs and converters still read the file.
+
+```dbml
+Table users {
+  id "bigint unsigned" [pk, increment]
+  email varchar(190) [not null, unique]
+  password_hash varchar(255) [not null]
+}
+
+/* @ddm
+Table users {
+  column password_hash {
+    created as senha varchar(32) [at: '2023-04-01']
+    renamed to password_hash [at: '2026-11-20']
+  }
+  dropped {
+    column legacy_token { dropped [at: '2026-12-01'] }
+  }
+}
+
+dropped Table produtos
+*/
+```
+
+Renames and drops stay in the file for good and are idempotent. In DBML a column without
+`not null` is nullable, as in every DBML tool; `'dbml' => ['explicit_nullability' => true]` makes
+each column say `null` or `not null`, and the plan flags any column that would become nullable. The full reference, with the type mapping and the PHP equivalent of every
+feature, is in [docs/dbml.md](docs/dbml.md).
 
 ## Configuration and CLI
 
@@ -155,6 +196,8 @@ return [
     ],
     'state_table'  => 'ddm_schema_state',      // default; always ignored by the planner
     'lock_timeout' => 60,                      // seconds an apply waits for another one
+    'php'          => ['nullable_by_default' => true],     // false: Laravel's rule, NOT NULL unless nullable()
+    'dbml'         => ['explicit_nullability' => false],  // true: every DBML column says null or not null
 ];
 ```
 
@@ -165,10 +208,18 @@ vendor/bin/ddm plan --exit-code            # exit 2 when there are changes (CI d
 vendor/bin/ddm plan --out plan.json        # save the plan to review and apply later
 vendor/bin/ddm apply                       # asks for confirmation
 vendor/bin/ddm apply --force --allow-destructive
+vendor/bin/ddm apply --allow-destructive --skip-destructive=orders,users.legacy_hash
+vendor/bin/ddm apply --skip-destructive-all  # run everything else; destructive steps stay pending
 vendor/bin/ddm apply plan.json             # run a saved plan, only if it is still valid
 vendor/bin/ddm history                     # latest applies, from the state table
 vendor/bin/ddm schema-from-db              # write definition files from the existing database
+vendor/bin/ddm schema-from-db --format=dbml --out database/schema/app.dbml
 ```
+
+`--skip-destructive` takes tables (a table drop) or `table.column` (a column drop or a narrowing
+type change). The named steps are left out and stay pending: the next plan shows them again, and
+the state table records them as skipped. A name that matches no destructive step is an error and
+nothing runs. It also works with `apply plan.json`.
 
 The CLI also works in projects that are not on Laravel, such as CodeIgniter 3 applications.
 
@@ -199,16 +250,17 @@ A plan with these files shows no changes. Review them before committing.
 ```php
 // database/schema/log.php
 // Generated by `ddm schema-from-db` from MySQL (app) on 2026-12-09. Review before committing.
+// Columns accept NULL unless they say notNull() (php.nullable_by_default is on).
 // Suggested family: log_2024, log_2025, log_2026 match "log_{year}". The template comes from log_2026.
 // log_2024 differs from the template (missing column: context), so it is frozen.
 
 return static function (Database $s): void {
     $s->family('log', 'log_{year}', static function (Table $t): void {
         $t->id();
-        $t->string('level', 10);
-        $t->text('message');
-        $t->json('context')->nullable();
-        $t->dateTime('created_at');
+        $t->string('level', 10)->notNull();
+        $t->text('message')->notNull();
+        $t->json('context');
+        $t->dateTime('created_at')->notNull();
         $t->index(['level', 'created_at']);
         $t->forPlatform('mysql', engine: 'InnoDB', charset: 'utf8mb4', collation: 'utf8mb4_0900_ai_ci');
     })
@@ -219,7 +271,7 @@ return static function (Database $s): void {
 
 - **Right after it, the plan is empty.** It plans with the files it wrote and lists
   anything they do not reproduce.
-- Columns use the shortest form the database declares the same way (`id()`, `string('email', 190)`,
+- Columns use the shortest form the database declares the same way (`id()`, `string('email', 190)->notNull()`,
   `timestamps()`, `foreignId('user_id')->constrained()`); the explicit `column($name, $type)` form
   is the fallback. Index and foreign key names are written only when they do not follow the
   naming convention. On MySQL and MariaDB, engine, charset and collation go in `forPlatform()`.
@@ -231,6 +283,8 @@ return static function (Database $s): void {
 - Tables in `ignore`, the state table, and tables that the definition files already declare are
   left out, so a schema can be adopted a few tables at a time. Ignored columns are left out too.
 - Existing files are not overwritten without `--force`.
+- `--format=dbml` writes one DBML file instead (`schema.dbml`, or the `.dbml` file named by
+  `--out`), with families and platform options in a `@ddm` block. See [DBML definitions](docs/dbml.md).
 
 ## Saved plans
 
@@ -283,7 +337,7 @@ use ErickComp\DeclarativeDatabaseMigrations\Plan\Plan;
 use ErickComp\DeclarativeDatabaseMigrations\Plan\SavedPlan;
 
 $config   = new Config(paths: [__DIR__ . '/database/schema'], ignore: ['migrations']);
-$database = (new DefinitionLoader())->load($config->paths);
+$database = DefinitionLoader::for($config)->load($config->paths);
 $migrator = new Migrator($connection, $config);
 
 echo $migrator->plan($database)->toText();
@@ -335,7 +389,6 @@ The main property every integration test checks: right after `apply`, a new plan
 
 ## Roadmap
 
-- DBML input
 - Data patches (one-off PHP classes run once)
 - Views, check constraints
 

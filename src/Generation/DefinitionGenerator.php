@@ -17,6 +17,7 @@ use ErickComp\DeclarativeDatabaseMigrations\Config\Config;
 use ErickComp\DeclarativeDatabaseMigrations\Config\NameMatcher;
 use ErickComp\DeclarativeDatabaseMigrations\Config\UndeclaredPolicy;
 use ErickComp\DeclarativeDatabaseMigrations\Dbal\Names;
+use ErickComp\DeclarativeDatabaseMigrations\Dbml\DbmlLoader;
 use ErickComp\DeclarativeDatabaseMigrations\Definition\Database;
 use ErickComp\DeclarativeDatabaseMigrations\Definition\Table;
 use ErickComp\DeclarativeDatabaseMigrations\Naming\IdentifierNamer;
@@ -46,7 +47,7 @@ final class DefinitionGenerator
         $platform       = $this->connection->getDatabasePlatform();
         $schemaManager  = $this->connection->createSchemaManager();
         $namer          = new IdentifierNamer($platform instanceof AbstractMySQLPlatform ? 64 : 63);
-        $writer         = new TableWriter($platform, $namer, $this->defaultCollation($platform));
+        $writer         = new TableWriter($platform, $namer, $this->defaultCollation($platform), $this->config->nullableByDefault);
         $only           = $options->tables === [] ? null : new NameMatcher($options->tables);
         $dropped        = array_flip(array_map(strtolower(...), $declared?->droppedTables() ?? []));
         $tables         = [];
@@ -99,7 +100,10 @@ final class DefinitionGenerator
         }
 
         $header   = $this->header($platform, $now);
-        $database = new Database();
+        $phpHeader = $header . "\n" . ($this->config->nullableByDefault
+            ? '// Columns accept NULL unless they say notNull() (php.nullable_by_default is on).'
+            : '// Columns are NOT NULL unless they say nullable() (php.nullable_by_default is off).');
+        $database = new Database($this->config->nullableByDefault);
         $files    = [];
         $contents = [];
         $byFile   = [];
@@ -115,7 +119,7 @@ final class DefinitionGenerator
 
             array_push($notices, ...$code->notes);
 
-            $files[$file]    = self::renderTable($name, $code, $header);
+            $files[$file]    = self::renderTable($name, $code, $phpHeader);
             $contents[$file] = [$name];
             $database->table($name, static fn (Table $t) => $code->applyTo($t));
         }
@@ -125,7 +129,7 @@ final class DefinitionGenerator
 
             array_push($notices, ...$family->template->notes);
 
-            $files[$file]    = self::renderFamily($family, $header);
+            $files[$file]    = self::renderFamily($family, $phpHeader);
             $contents[$file] = $family->tables;
             $byFile[$file]   = $family;
             $definition = $database->family(
@@ -145,6 +149,10 @@ final class DefinitionGenerator
 
         $database->validate();
 
+        if ($options->format === GenerationOptions::DBML) {
+            return $this->dbml($database, $options, $header, $contents, $byFile, $skipped, $notices, $tables, $now);
+        }
+
         return new GenerationResult(
             $files,
             $contents,
@@ -153,6 +161,82 @@ final class DefinitionGenerator
             $this->verify($database, array_keys($tables), $now),
             $database,
             $byFile,
+        );
+    }
+
+    /**
+     * The generated definition as one DBML file. It is read back with the DBML loader and
+     * planned, so the differences are those of the file itself.
+     *
+     * @param array<string, list<string>>     $contents
+     * @param array<string, FamilySuggestion> $byFile
+     * @param list<string>                    $skipped
+     * @param list<string>                    $notices
+     * @param array<string, DbalTable>        $tables
+     */
+    private function dbml(
+        Database $database,
+        GenerationOptions $options,
+        string $header,
+        array $contents,
+        array $byFile,
+        array $skipped,
+        array $notices,
+        array $tables,
+        DateTimeImmutable $now,
+    ): GenerationResult {
+        $comments = [substr($header, 3)];
+        $groups   = [];
+        $plain    = [];
+
+        foreach ($contents as $file => $names) {
+            $family = $byFile[$file] ?? null;
+
+            if ($family === null) {
+                array_push($plain, ...$names);
+
+                continue;
+            }
+
+            $groups[]   = [$names, $options->dbmlFile, $family];
+            $comments[] = sprintf(
+                'Suggested family: %s match "%s". The template comes from %s.',
+                implode(', ', $family->tables),
+                $family->pattern->pattern,
+                $family->templateTable,
+            );
+
+            foreach ($family->frozen as $key => $why) {
+                $comments[] = sprintf('%s differs from the template (%s), so it is frozen.', $family->pattern->nameFor((string) $key), $why);
+            }
+
+            if ($family->ensureAhead === 0 && $family->nextTable !== null) {
+                $comments[] = sprintf('%s does not exist yet; ensure_ahead: 1 creates it on the next apply.', $family->nextTable);
+            }
+        }
+
+        foreach (array_values(array_unique($notices)) as $notice) {
+            $comments[] = 'Review: ' . $notice;
+        }
+
+        if ($plain !== []) {
+            array_unshift($groups, [$plain, $options->dbmlFile, null]);
+        }
+
+        $code   = (new DbmlWriter($this->config->dbmlExplicitNullability))->write($database, $comments);
+        $parsed = new Database();
+        (new DbmlLoader($this->config->dbmlExplicitNullability))->load($code, $options->dbmlFile, $parsed);
+        $parsed->validate();
+
+        return new GenerationResult(
+            [$options->dbmlFile => $code],
+            [$options->dbmlFile => array_merge(...array_values($contents))],
+            $skipped,
+            array_values(array_unique($notices)),
+            $this->verify($parsed, array_keys($tables), $now),
+            $parsed,
+            [],
+            $groups,
         );
     }
 

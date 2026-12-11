@@ -86,6 +86,12 @@ final class TableFamily
         return $this;
     }
 
+    /** @return list<string> */
+    public function frozenKeys(): array
+    {
+        return array_map(strval(...), array_keys($this->frozen));
+    }
+
     public function isFrozen(string $key): bool
     {
         return isset($this->frozen[$key]);

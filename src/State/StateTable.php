@@ -109,7 +109,11 @@ final class StateTable
                 'steps_total'        => count($plan->steps),
                 'steps_done'         => 0,
                 'steps'              => json_encode(
-                    array_map(static fn (Step $s): array => $s->toArray(), $plan->steps),
+                    [
+                        ...array_map(static fn (Step $s): array => $s->toArray(), $plan->steps),
+                        // Destructive steps left out on purpose: recorded as pending, not counted in steps_total.
+                        ...array_map(static fn (string $d): array => ['description' => $d, 'destructive' => true, 'skipped' => true], $plan->skipped),
+                    ],
                     JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION,
                 ),
                 'started_at'         => new DateTimeImmutable(),

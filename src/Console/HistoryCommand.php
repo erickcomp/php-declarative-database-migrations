@@ -51,7 +51,7 @@ final class HistoryCommand extends Command
                 $r->startedAt->format('Y-m-d H:i:s'),
                 $r->status->value,
                 $r->source,
-                sprintf('%d/%d', $r->stepsDone, $r->stepsTotal),
+                sprintf('%d/%d', $r->stepsDone, $r->stepsTotal) . ($r->skipped() === [] ? '' : sprintf(' (+%d skipped)', count($r->skipped()))),
                 $r->durationMs === null ? '' : sprintf('%.1f s', $r->durationMs / 1000),
                 substr($r->planHash, 0, 12),
                 (string) $r->appliedBy,
@@ -61,6 +61,10 @@ final class HistoryCommand extends Command
         $table->render();
 
         foreach ($records as $r) {
+            foreach ($r->skipped() as $skipped) {
+                $output->writeln(sprintf('<comment>#%d:</comment> skipped, still pending: %s', $r->id, $skipped));
+            }
+
             if ($r->error !== null) {
                 $output->writeln(sprintf('<comment>#%d:</comment> %s', $r->id, $r->error));
             }

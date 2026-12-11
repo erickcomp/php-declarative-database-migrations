@@ -19,10 +19,23 @@ final class Database
 {
     /** @var array<string, Table> keyed by lower-cased name */
     private array $tables = [];
+
     /** @var array<string, TableFamily> keyed by lower-cased family name */
     private array $families = [];
     /** @var array<string, string> lower-cased name => name */
     private array $droppedTables = [];
+    /** @var array<string, string> lower-cased name => name; dropped unless declared (DBML history) */
+    private array $historicalDroppedTables = [];
+    /** @var list<string> */
+    private array $notices = [];
+
+    /**
+     * @param bool $nullableByDefault whether columns accept NULL unless they say notNull(), as in
+     *                                SQL and DBML (default); false gives Laravel's rule
+     */
+    public function __construct(public readonly bool $nullableByDefault = true)
+    {
+    }
 
     /** @param Closure(Table): void $definition */
     public function table(string $name, Closure $definition): Table
@@ -37,7 +50,7 @@ final class Database
             throw new DefinitionException(sprintf('Table "%s" is both defined and dropped.', $name));
         }
 
-        $table = new Table($name);
+        $table = new Table($name, $this->nullableByDefault);
         $definition($table);
 
         return $this->tables[$key] = $table;
@@ -73,7 +86,7 @@ final class Database
             throw new DefinitionException(sprintf('Family "%s" is defined twice.', $name));
         }
 
-        $template = new Table($name);
+        $template = new Table($name, $this->nullableByDefault);
         $definition($template);
 
         return $this->families[$key] = new TableFamily($name, $pattern, $template);
@@ -89,6 +102,43 @@ final class Database
 
             $this->droppedTables[strtolower($name)] = $name;
         }
+    }
+
+    /**
+     * A table that was dropped at some point, recorded as history: it is dropped when it exists,
+     * unless a table with that name is declared again (then the declaration wins, with a notice).
+     */
+    public function droppedTableInHistory(string ...$names): void
+    {
+        foreach ($names as $name) {
+            $this->historicalDroppedTables[strtolower($name)] = $name;
+        }
+    }
+
+    /** Something the definition wants the plan to mention. */
+    public function notice(string $notice): void
+    {
+        $this->notices[] = $notice;
+    }
+
+    /** @return list<string> */
+    public function notices(): array
+    {
+        $notices = $this->notices;
+
+        foreach ($this->historicalDroppedTables as $key => $name) {
+            if (isset($this->tables[$key]) || $this->familyOf($name) !== null) {
+                $notices[] = sprintf('Table %s is recorded as dropped but is declared again; the declaration wins.', $name);
+            }
+        }
+
+        foreach ($this->tables as $table) {
+            foreach ($table->redeclaredColumns() as $column) {
+                $notices[] = sprintf('Column %s.%s is recorded as dropped but is declared again; the declaration wins.', $table->name, $column);
+            }
+        }
+
+        return $notices;
     }
 
     /** @return list<Table> */
@@ -111,7 +161,15 @@ final class Database
     /** @return list<string> */
     public function droppedTables(): array
     {
-        return array_values($this->droppedTables);
+        $dropped = $this->droppedTables;
+
+        foreach ($this->historicalDroppedTables as $key => $name) {
+            if (! isset($this->tables[$key]) && $this->familyOf($name) === null) {
+                $dropped[$key] ??= $name;
+            }
+        }
+
+        return array_values($dropped);
     }
 
     public function familyOf(string $tableName): ?TableFamily

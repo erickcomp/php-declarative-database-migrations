@@ -13,6 +13,7 @@ use ErickComp\DeclarativeDatabaseMigrations\Plan\Plan;
 use ErickComp\DeclarativeDatabaseMigrations\Plan\Planner;
 use ErickComp\DeclarativeDatabaseMigrations\Plan\SavedPlan;
 use ErickComp\DeclarativeDatabaseMigrations\Plan\SchemaFingerprint;
+use ErickComp\DeclarativeDatabaseMigrations\Plan\SkipDestructive;
 use ErickComp\DeclarativeDatabaseMigrations\Plan\Step;
 use ErickComp\DeclarativeDatabaseMigrations\State\StateTable;
 use Throwable;
@@ -46,9 +47,9 @@ final class Migrator
         return $this->state;
     }
 
-    public function plan(Database $database, ?DateTimeImmutable $now = null): Plan
+    public function plan(Database $database, ?DateTimeImmutable $now = null, ?SkipDestructive $skip = null): Plan
     {
-        return (new Planner($this->connection, $this->config))->plan($database, $now);
+        return (new Planner($this->connection, $this->config))->plan($database, $now, $skip);
     }
 
     /**
@@ -58,6 +59,7 @@ final class Migrator
      *                                              and ask for confirmation); false cancels the apply
      * @param (Closure(Step): void)|null $onStep    called before each step
      * @param string|null                $definitionHash {@see \ErickComp\DeclarativeDatabaseMigrations\Loader\DefinitionLoader::fingerprint()}
+     * @param SkipDestructive|null       $skip      destructive steps to leave pending
      */
     public function apply(
         Database $database,
@@ -66,9 +68,10 @@ final class Migrator
         ?Closure $onStep = null,
         ?string $definitionHash = null,
         ?DateTimeImmutable $now = null,
+        ?SkipDestructive $skip = null,
     ): ApplyResult {
-        return $this->lock->synchronized(function () use ($database, $allowDestructive, $review, $onStep, $definitionHash, $now): ApplyResult {
-            $plan = $this->plan($database, $now);
+        return $this->lock->synchronized(function () use ($database, $allowDestructive, $review, $onStep, $definitionHash, $now, $skip): ApplyResult {
+            $plan = $this->plan($database, $now, $skip);
 
             return $this->run($plan, self::SOURCE_LIVE, $allowDestructive, $review, $onStep, $definitionHash);
         }, $this->config->lockTimeout);
@@ -93,8 +96,9 @@ final class Migrator
         ?Closure $onStep = null,
         ?string $definitionHash = null,
         ?DateTimeImmutable $now = null,
+        ?SkipDestructive $skip = null,
     ): ApplyResult {
-        return $this->lock->synchronized(function () use ($saved, $database, $allowDestructive, $review, $onStep, $definitionHash, $now): ApplyResult {
+        return $this->lock->synchronized(function () use ($saved, $database, $allowDestructive, $review, $onStep, $definitionHash, $now, $skip): ApplyResult {
             $plan = $this->plan($database, $now);
 
             try {
@@ -114,6 +118,11 @@ final class Migrator
                 }
 
                 throw $e;
+            }
+
+            // The saved plan is checked whole; skipping only changes what runs now.
+            if ($skip !== null && ! $skip->isNone()) {
+                $plan = $this->plan($database, $now, $skip);
             }
 
             return $this->run($plan, self::SOURCE_SAVED, $allowDestructive, $review, $onStep, $definitionHash ?? $saved->definitionHash);

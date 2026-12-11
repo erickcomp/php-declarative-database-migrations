@@ -34,7 +34,7 @@ final class SchemaFromDbTest extends IntegrationTestCase
 
     protected function tearDown(): void
     {
-        foreach (glob($this->dir . '/*.php') ?: [] as $file) {
+        foreach (glob($this->dir . '/*.{php,dbml}', GLOB_BRACE) ?: [] as $file) {
             unlink($file);
         }
 
@@ -49,7 +49,7 @@ final class SchemaFromDbTest extends IntegrationTestCase
             $this->connection->executeStatement($sql);
         }
 
-        $result = $this->generateAndCheck();
+        $result = $this->generateAndCheck(config: new Config(nullableByDefault: false));
         $users  = $result->files['users.php'];
         $posts  = $result->files['posts.php'];
 
@@ -62,6 +62,19 @@ final class SchemaFromDbTest extends IntegrationTestCase
         self::assertStringContainsString("->constrained()->cascadeOnDelete()", $posts);
         self::assertStringContainsString("\$t->index(['user_id', 'published_at']);", $posts);
         self::assertSame(['posts.php', 'users.php'], array_keys($result->files));
+    }
+
+    public function testNullableByDefaultWritesNotNullInstead(): void
+    {
+        foreach ($this->legacySchema() as $sql) {
+            $this->connection->executeStatement($sql);
+        }
+
+        $users = $this->generateAndCheck()->files['users.php'];
+
+        self::assertStringContainsString('// Columns accept NULL unless they say notNull()', $users);
+        self::assertStringContainsString("\$t->string('status', 20)->notNull()->default('active')", $users);
+        self::assertStringNotContainsString('->nullable()', $users);
     }
 
     public function testFamilyIsSuggestedAndOldInstancesThatDifferAreFrozen(): void
@@ -171,6 +184,43 @@ final class SchemaFromDbTest extends IntegrationTestCase
         self::assertStringNotContainsString("'status'", $result->files['users.php']);
     }
 
+    public function testDbmlFromHandWrittenSqlGivesAnEmptyPlan(): void
+    {
+        foreach ($this->legacySchema() as $sql) {
+            $this->connection->executeStatement($sql);
+        }
+
+        $result = $this->generateAndCheck(new GenerationOptions(format: GenerationOptions::DBML));
+        $dbml   = $result->files['schema.dbml'];
+
+        self::assertSame(['schema.dbml'], array_keys($result->files));
+        self::assertStringContainsString("Table users {\n", $dbml);
+        self::assertStringContainsString('email varchar(190) [not null, unique]', $dbml);
+        self::assertStringContainsString("status varchar(20) [not null, default: 'active']", $dbml);
+        self::assertStringContainsString("(status) [name: 'idx_users_status']", $dbml);
+        self::assertStringContainsString('Ref: posts.user_id > users.id [delete: cascade', $dbml);
+
+        if ($this->platformIs('mysql')) {
+            self::assertStringContainsString("\n/* @ddm\n", $dbml);
+            self::assertStringContainsString("Table users {\n  platform mysql [engine: 'InnoDB'", $dbml);
+        }
+    }
+
+    public function testDbmlFamilyUsesThePatternAsTheTemplateName(): void
+    {
+        $this->createLog('log_2024', withContext: false);
+        $this->createLog('log_2025');
+        $this->createLog('log_2026');
+
+        $result = $this->generateAndCheck(new GenerationOptions(format: GenerationOptions::DBML, dbmlFile: 'logs.dbml'));
+        $dbml   = $result->files['logs.dbml'];
+
+        self::assertStringContainsString('Table "log_{year}" {', $dbml);
+        self::assertStringContainsString("Family \"log_{year}\" [ensure_ahead: 0, freeze: '2024']", $dbml);
+        self::assertStringContainsString('// log_2024 differs from the template', $dbml);
+        self::assertStringContainsString('suggested family "log", pattern log_{year}', implode("\n", $result->summary($this->dir)));
+    }
+
     private function generateAndCheck(GenerationOptions $options = new GenerationOptions(), ?Config $config = null): GenerationResult
     {
         $config ??= new Config();
@@ -183,7 +233,7 @@ final class SchemaFromDbTest extends IntegrationTestCase
         }
 
         // What `ddm plan` would do with the written files.
-        $plan = $this->plan((new DefinitionLoader())->load([$this->dir]), $config, $this->now);
+        $plan = $this->plan(DefinitionLoader::for($config)->load([$this->dir]), $config, $this->now);
 
         self::assertTrue($plan->isEmpty(), "Expected an empty plan right after generating, got:\n" . $plan->toText() . "\n\n" . implode("\n\n", $result->files));
 

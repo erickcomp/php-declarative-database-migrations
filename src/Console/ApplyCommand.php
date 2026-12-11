@@ -8,6 +8,7 @@ use ErickComp\DeclarativeDatabaseMigrations\Execution\Migrator;
 use ErickComp\DeclarativeDatabaseMigrations\Loader\DefinitionLoader;
 use ErickComp\DeclarativeDatabaseMigrations\Plan\Plan;
 use ErickComp\DeclarativeDatabaseMigrations\Plan\SavedPlan;
+use ErickComp\DeclarativeDatabaseMigrations\Plan\SkipDestructive;
 use ErickComp\DeclarativeDatabaseMigrations\Plan\Step;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -27,6 +28,8 @@ final class ApplyCommand extends Command
             ->addArgument('plan', InputArgument::OPTIONAL, 'A plan file saved with "plan --out"; it runs only if planning now gives the same plan')
             ->addOption('config', 'c', InputOption::VALUE_REQUIRED, 'Configuration file', 'ddm.php')
             ->addOption('allow-destructive', null, InputOption::VALUE_NONE, 'Allow steps that drop columns or tables, or narrow types')
+            ->addOption('skip-destructive', null, InputOption::VALUE_REQUIRED, 'Leave these destructive steps pending: comma-separated tables or table.column')
+            ->addOption('skip-destructive-all', null, InputOption::VALUE_NONE, 'Leave every destructive step pending')
             ->addOption('force', 'f', InputOption::VALUE_NONE, 'Do not ask for confirmation');
     }
 
@@ -35,7 +38,7 @@ final class ApplyCommand extends Command
         $file     = ConfigFile::load((string) $input->getOption('config'));
         $planFile = $input->getArgument('plan');
         $saved    = is_string($planFile) && $planFile !== '' ? SavedPlan::read($planFile) : null;
-        $loader   = new DefinitionLoader();
+        $loader   = DefinitionLoader::for($file->config);
         $database = $loader->load($file->config->paths);
         $migrator = new Migrator($file->connection(), $file->config);
 
@@ -68,10 +71,11 @@ final class ApplyCommand extends Command
 
         $allowDestructive = (bool) $input->getOption('allow-destructive');
         $definitionHash   = $loader->fingerprint($file->config->paths);
+        $skip             = self::skip($input);
 
         $result = $saved === null
-            ? $migrator->apply($database, $allowDestructive, $review, $onStep, $definitionHash)
-            : $migrator->applySaved($saved, $database, $allowDestructive, $review, $onStep, $definitionHash);
+            ? $migrator->apply($database, $allowDestructive, $review, $onStep, $definitionHash, skip: $skip)
+            : $migrator->applySaved($saved, $database, $allowDestructive, $review, $onStep, $definitionHash, skip: $skip);
 
         if (! $result->applied) {
             return Command::FAILURE;
@@ -82,5 +86,20 @@ final class ApplyCommand extends Command
         }
 
         return Command::SUCCESS;
+    }
+
+    private static function skip(InputInterface $input): SkipDestructive
+    {
+        $list = $input->getOption('skip-destructive');
+
+        if ($input->getOption('skip-destructive-all')) {
+            if (is_string($list) && $list !== '') {
+                throw new \InvalidArgumentException('Use --skip-destructive or --skip-destructive-all, not both.');
+            }
+
+            return SkipDestructive::all();
+        }
+
+        return is_string($list) && $list !== '' ? SkipDestructive::fromList($list) : SkipDestructive::none();
     }
 }

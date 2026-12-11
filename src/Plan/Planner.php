@@ -43,6 +43,11 @@ final class Planner
     private AbstractPlatform $platform;
     private Comparator $comparator;
     private TableBuilder $builder;
+    private SkipDestructive $skip;
+    /** @var list<string> descriptions of the destructive steps left out */
+    private array $skipped = [];
+    /** @var array<string, true> lower-cased objects (table, table.column) that destructive steps touch */
+    private array $destructiveObjects = [];
 
     public function __construct(
         private readonly Connection $connection,
@@ -50,9 +55,14 @@ final class Planner
     ) {
     }
 
-    public function plan(Database $database, ?DateTimeImmutable $now = null): Plan
+    /** @param SkipDestructive|null $skip destructive steps to leave out (they stay pending) */
+    public function plan(Database $database, ?DateTimeImmutable $now = null, ?SkipDestructive $skip = null): Plan
     {
         $now ??= new DateTimeImmutable();
+
+        $this->skip               = $skip ?? SkipDestructive::none();
+        $this->skipped            = [];
+        $this->destructiveObjects = [];
 
         $this->platform   = $this->connection->getDatabasePlatform();
         $schemaManager    = $this->connection->createSchemaManager();
@@ -89,24 +99,13 @@ final class Planner
 
         // Table renames first: everything after works on the new names.
         foreach ($database->tables() as $definition) {
-            if ($definition->renamedFrom === null) {
-                continue;
-            }
+            $previous = array_filter(
+                $definition->previousNames,
+                static fn (string $old): bool => $database->getTable($old) === null,
+            );
+            $old = self::renameSource($previous, $current, $definition->name, 'Table', $definition->name, $problems);
 
-            $old = strtolower($definition->renamedFrom);
-            $new = strtolower($definition->name);
-
-            if (isset($current[$old], $current[$new])) {
-                $problems[] = sprintf(
-                    'Table "%s" is declared as renamed from "%s", but both tables exist.',
-                    $definition->name,
-                    $definition->renamedFrom,
-                );
-
-                continue;
-            }
-
-            if (! isset($current[$old])) {
+            if ($old === null) {
                 continue;
             }
 
@@ -117,7 +116,7 @@ final class Planner
                 [$this->platform->getRenameTableSQL(Names::table($current[$old]), $definition->name)],
             );
 
-            $current[$new] = $current[$old]->edit()->setUnquotedName($definition->name)->create();
+            $current[strtolower($definition->name)] = $current[$old]->edit()->setUnquotedName($definition->name)->create();
             unset($current[$old]);
         }
 
@@ -191,7 +190,12 @@ final class Planner
             }
 
             $handled[$key] = true;
-            $steps[]       = new Step(
+
+            if ($this->skipped($name, 'drop table ' . $name)) {
+                continue;
+            }
+
+            $steps[] = new Step(
                 Phase::Drop,
                 $name,
                 'drop table ' . $name,
@@ -218,6 +222,10 @@ final class Planner
                     $problems[] = sprintf('Table %s exists but is not declared.', $name);
                     break;
                 case UndeclaredPolicy::Prune:
+                    if ($this->skipped($name, 'drop undeclared table ' . $name)) {
+                        break;
+                    }
+
                     $steps[] = new Step(
                         Phase::Drop,
                         $name,
@@ -229,11 +237,71 @@ final class Planner
             }
         }
 
+        foreach ($this->skip->names as $object) {
+            if (! isset($this->destructiveObjects[$object])) {
+                $problems[] = sprintf(
+                    '"%s" was given to skip, but the plan has no destructive step on it (use a table name, or table.column).',
+                    $object,
+                );
+            }
+        }
+
         if ($problems !== []) {
             throw PlanningException::withProblems($problems);
         }
 
-        return new Plan($steps, $warnings, $notices, $schemaHash);
+        array_push($notices, ...$database->notices());
+
+        return new Plan($steps, $warnings, $notices, $schemaHash, $this->skipped);
+    }
+
+    /**
+     * Which previous name to rename from, if any: the most recent one that still exists, when
+     * the current name does not. Both existing, or several previous names existing, is a problem.
+     *
+     * @param array<int, string> $previous previous names, oldest first
+     * @param array<string, mixed> $existing keyed by lower-cased name
+     * @param list<string> $problems
+     *
+     * @return string|null lower-cased name to rename from
+     */
+    private static function renameSource(array $previous, array $existing, string $name, string $kind, string $label, array &$problems): ?string
+    {
+        $found = [];
+
+        foreach (array_reverse(array_values($previous)) as $old) {
+            if (isset($existing[strtolower($old)])) {
+                $found[strtolower($old)] = $old;
+            }
+        }
+
+        if ($found === []) {
+            return null;
+        }
+
+        if (isset($existing[strtolower($name)])) {
+            $problems[] = sprintf(
+                '%s %s is declared as renamed from "%s", but both exist.',
+                $kind,
+                $label,
+                implode('", "', $found),
+            );
+
+            return null;
+        }
+
+        if (count($found) > 1) {
+            $problems[] = sprintf(
+                '%s %s has several previous names that exist at the same time: "%s".',
+                $kind,
+                $label,
+                implode('", "', $found),
+            );
+
+            return null;
+        }
+
+        return array_key_first($found);
     }
 
     private function planTable(Table $definition, string $name, DbalTable $current): TablePlan
@@ -244,25 +312,13 @@ final class Planner
         $currentColumns = Names::columnsByName($current);
 
         foreach ($definition->columns() as $column) {
-            if ($column->renamedFrom === null) {
-                continue;
-            }
+            $previous = array_filter(
+                $column->previousNames,
+                static fn (string $old): bool => ! $definition->hasColumn($old),
+            );
+            $old = self::renameSource($previous, $currentColumns, $column->name, 'Column', $name . '.' . $column->name, $result->problems);
 
-            $old = strtolower($column->renamedFrom);
-            $new = strtolower($column->name);
-
-            if (isset($currentColumns[$old], $currentColumns[$new])) {
-                $result->problems[] = sprintf(
-                    'Column %s.%s is declared as renamed from "%s", but both columns exist.',
-                    $name,
-                    $column->name,
-                    $column->renamedFrom,
-                );
-
-                continue;
-            }
-
-            if (! isset($currentColumns[$old])) {
+            if ($old === null) {
                 continue;
             }
 
@@ -303,6 +359,13 @@ final class Planner
             $columnName = Names::column($column);
 
             if ($definition->isColumnDropped($key)) {
+                if ($this->skipped($name . '.' . $columnName, sprintf('drop column %s.%s', $name, $columnName))) {
+                    $keptColumns[]        = $column;
+                    $ignoredColumns[$key] = true;
+
+                    continue;
+                }
+
                 $droppedColumns[$key] = $column;
 
                 continue;
@@ -329,6 +392,12 @@ final class Planner
                     $result->problems[] = sprintf('Column %s.%s exists but is not declared.', $name, $columnName);
                     break;
                 case UndeclaredPolicy::Prune:
+                    if ($this->skipped($name . '.' . $columnName, sprintf('drop undeclared column %s.%s', $name, $columnName))) {
+                        $keptColumns[]        = $column;
+                        $ignoredColumns[$key] = true;
+                        break;
+                    }
+
                     $droppedColumns[$key] = $column;
                     break;
             }
@@ -450,9 +519,26 @@ final class Planner
         $retainedIndexes = [...$keptIndexes, ...$contractIndexes];
         $retainedKeys    = [...$keptForeignKeys, ...$contractForeignKeys];
 
+        // Narrowing changes (type, length, precision): destructive, so they can be skipped.
+        $kept = [];
+
+        foreach ($this->comparator->compareTables($current, $this->builder->build($definition, $name, excludeColumns: $exclude))->getChangedColumns() as $columnDiff) {
+            if (! self::narrows($columnDiff)) {
+                continue;
+            }
+
+            $columnName = Names::column($columnDiff->getOldColumn());
+
+            if ($this->skipped($name . '.' . $columnName, sprintf('narrow column %s.%s', $name, $columnName))) {
+                $kept[strtolower($columnName)] = $columnDiff->getOldColumn();
+            }
+        }
+
+        $overrides = [...$overrides, ...$kept];
+
         $expand    = $this->builder->build($definition, $name, $overrides, $retainedColumns, $retainedIndexes, $retainedKeys, $exclude);
-        $finalized = $this->builder->build($definition, $name, [], $retainedColumns, $retainedIndexes, $retainedKeys, $exclude);
-        $final     = $this->builder->build($definition, $name, [], $keptColumns, $keptIndexes, $keptForeignKeys, $exclude);
+        $finalized = $this->builder->build($definition, $name, $kept, $retainedColumns, $retainedIndexes, $retainedKeys, $exclude);
+        $final     = $this->builder->build($definition, $name, $kept, $keptColumns, $keptIndexes, $keptForeignKeys, $exclude);
 
         $this->addAlterStep($result, Phase::Expand, $name, $current, $expand);
         array_push($result->steps, ...$dataSteps);
@@ -460,6 +546,22 @@ final class Planner
         $this->addAlterStep($result, Phase::Contract, $name, $finalized, $final, fromIsPlanned: true);
 
         return $result;
+    }
+
+    /**
+     * Records that a destructive step touches $object, and whether it is left out.
+     */
+    private function skipped(string $object, string $description): bool
+    {
+        $this->destructiveObjects[strtolower($object)] = true;
+
+        if (! $this->skip->skips($object)) {
+            return false;
+        }
+
+        $this->skipped[] = $description;
+
+        return true;
     }
 
     private function keepUndeclared(UndeclaredPolicy $policy, TablePlan $result, string $what): bool
@@ -682,7 +784,8 @@ final class Planner
         foreach ($diff->getChangedColumns() as $columnDiff) {
             $parts[] = $columnDiff->hasNameChanged()
                 ? sprintf('rename column %s to %s', Names::column($columnDiff->getOldColumn()), Names::column($columnDiff->getNewColumn()))
-                : 'modify column ' . Names::column($columnDiff->getNewColumn());
+                : 'modify column ' . Names::column($columnDiff->getNewColumn())
+                    . ($columnDiff->getOldColumn()->getNotnull() && ! $columnDiff->getNewColumn()->getNotnull() ? ' (now nullable)' : '');
         }
 
         foreach ($diff->getDroppedColumns() as $column) {

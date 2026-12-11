@@ -17,7 +17,7 @@ final class Column
     public private(set) ?int $scale = null;
     public private(set) bool $unsigned = false;
     public private(set) bool $fixed = false;
-    public private(set) bool $nullable = false;
+    public private(set) bool $nullable;
     public private(set) bool $hasDefault = false;
     public private(set) mixed $default = null;
     public private(set) bool $defaultIsCurrentTimestamp = false;
@@ -27,7 +27,12 @@ final class Column
     public private(set) ?string $collation = null;
     /** @var list<string> */
     public private(set) array $values = [];
-    public private(set) ?string $renamedFrom = null;
+    /** @var list<string> names the column had before, oldest first */
+    public private(set) array $previousNames = [];
+    /** The most recent previous name. */
+    public ?string $renamedFrom {
+        get => $this->previousNames === [] ? null : $this->previousNames[array_key_last($this->previousNames)];
+    }
     public private(set) bool $deprecated = false;
     public private(set) ?Backfill $backfill = null;
 
@@ -39,6 +44,8 @@ final class Column
         if ($name === '') {
             throw new DefinitionException(sprintf('Table "%s" has a column without a name.', $table->name));
         }
+
+        $this->nullable = $table->nullableByDefault;
     }
 
     public function length(?int $length): self
@@ -68,6 +75,12 @@ final class Column
         $this->fixed = $fixed;
 
         return $this;
+    }
+
+    /** The opposite of nullable(); needed when columns are nullable by default. */
+    public function notNull(): self
+    {
+        return $this->nullable(false);
     }
 
     public function nullable(bool $nullable = true): self
@@ -138,14 +151,22 @@ final class Column
     /**
      * The column used to be called $oldName. When only the old column exists, the plan
      * renames it; when only the new one exists, nothing happens; when both exist, planning fails.
+     *
+     * Several names, oldest first, keep the whole history: renamedFrom('craeted_at', 'created_at').
+     * A database that still has any of them is renamed straight to the current name. A previous
+     * name that another declared column uses today is not considered.
      */
-    public function renamedFrom(string $oldName): self
+    public function renamedFrom(string ...$oldNames): self
     {
-        if ($oldName === $this->name) {
-            throw new DefinitionException(sprintf('Column "%s.%s" cannot be renamed from itself.', $this->table->name, $this->name));
-        }
+        foreach ($oldNames as $oldName) {
+            if (strcasecmp($oldName, $this->name) === 0) {
+                throw new DefinitionException(sprintf('Column "%s.%s" cannot be renamed from itself.', $this->table->name, $this->name));
+            }
 
-        $this->renamedFrom = $oldName;
+            if (! in_array($oldName, $this->previousNames, true)) {
+                $this->previousNames[] = $oldName;
+            }
+        }
 
         return $this;
     }
@@ -208,7 +229,11 @@ final class Column
     /** True when the column is NOT NULL in its final state. */
     public function isNotNull(): bool
     {
-        return ! $this->nullable && ! $this->deprecated;
+        if ($this->deprecated) {
+            return false;
+        }
+
+        return ! $this->nullable || in_array(strtolower($this->name), array_map(strtolower(...), $this->table->primaryKey ?? []), true);
     }
 
     private static function guessReferencedTable(string $column): string

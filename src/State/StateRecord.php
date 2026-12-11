@@ -28,4 +28,18 @@ final readonly class StateRecord
         public ?string $appliedBy,
     ) {
     }
+
+    /** @return list<string> descriptions of the destructive steps that this apply left pending */
+    public function skipped(): array
+    {
+        $skipped = [];
+
+        foreach ($this->steps as $step) {
+            if (($step['skipped'] ?? false) === true) {
+                $skipped[] = (string) ($step['description'] ?? '');
+            }
+        }
+
+        return $skipped;
+    }
 }

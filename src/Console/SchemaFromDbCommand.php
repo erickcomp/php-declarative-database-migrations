@@ -25,6 +25,7 @@ final class SchemaFromDbCommand extends Command
             ->addOption('tables', 't', InputOption::VALUE_REQUIRED, 'Only these tables, comma-separated: names, globs or /regex/')
             ->addOption('family', 'f', InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Family pattern to use, such as log_{year}, instead of guessing')
             ->addOption('no-families', null, InputOption::VALUE_NONE, 'Do not look for families: one file per table')
+            ->addOption('format', null, InputOption::VALUE_REQUIRED, 'php (one file per table or family) or dbml (one DBML file)', 'php')
             ->addOption('force', null, InputOption::VALUE_NONE, 'Overwrite files that already exist')
             ->addOption('dry-run', null, InputOption::VALUE_NONE, 'Print the files instead of writing them');
     }
@@ -34,15 +35,26 @@ final class SchemaFromDbCommand extends Command
         $file       = ConfigFile::load((string) $input->getOption('config'));
         $connection = $file->connection();
         $out        = $input->getOption('out');
+        $format     = (string) $input->getOption('format');
+        $dbmlFile   = 'schema.dbml';
+
+        // With --format=dbml, --out may name the file itself.
+        if ($format === GenerationOptions::DBML && is_string($out) && str_ends_with(strtolower($out), '.dbml')) {
+            $dbmlFile = basename($out);
+            $out      = dirname($out);
+        }
+
         $directory  = is_string($out) && $out !== '' ? $out : ($file->config->paths[0] ?? 'database/schema');
         $existing   = array_values(array_filter($file->config->paths, static fn (string $p): bool => file_exists($p)));
-        $declared   = $existing === [] ? new Database() : (new DefinitionLoader())->load($existing);
+        $declared   = $existing === [] ? new Database($file->config->nullableByDefault) : DefinitionLoader::for($file->config)->load($existing);
         $tables     = $input->getOption('tables');
 
         $result = (new DefinitionGenerator($connection, $file->config))->generate($declared, new GenerationOptions(
             tables: is_string($tables) && $tables !== '' ? array_values(array_filter(array_map(trim(...), explode(',', $tables)))) : [],
             families: array_values(array_map(strval(...), (array) $input->getOption('family'))),
             guessFamilies: ! $input->getOption('no-families'),
+            format: $format,
+            dbmlFile: $dbmlFile,
         ));
 
         if ($result->skipped !== []) {

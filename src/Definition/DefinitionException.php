@@ -6,6 +6,6 @@ namespace ErickComp\DeclarativeDatabaseMigrations\Definition;
 
 use InvalidArgumentException;
 
-final class DefinitionException extends InvalidArgumentException
+class DefinitionException extends InvalidArgumentException
 {
 }
