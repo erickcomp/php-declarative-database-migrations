@@ -19,6 +19,7 @@ use ErickComp\DeclarativeDatabaseMigrations\Definition\DefinitionException;
  *         'paths'      => [__DIR__ . '/database/schema'],
  *         'ignore'     => ['migrations', '/^tmp_/'],
  *         'undeclared' => ['tables' => 'report', 'columns' => 'report'],
+ *         'patches'    => [__DIR__ . '/database/patches'],                   // default when it exists
  *     ];
  */
 final readonly class ConfigFile
@@ -51,11 +52,15 @@ final readonly class ConfigFile
             default => throw new DefinitionException('"connection" must be DBAL parameters, a URL, a Connection or a closure.'),
         };
 
-        $baseDir         = dirname((string) realpath($path));
-        $values['paths'] = array_map(
-            static fn (string $p): string => str_starts_with($p, '/') || preg_match('/^[A-Za-z]:[\\\\\/]/', $p) === 1 ? $p : $baseDir . '/' . $p,
-            array_values((array) ($values['paths'] ?? ['database/schema'])),
-        );
+        $baseDir  = dirname((string) realpath($path));
+        $absolute = static fn (string $p): string => str_starts_with($p, '/') || preg_match('/^[A-Za-z]:[\\\\\/]/', $p) === 1 ? $p : $baseDir . '/' . $p;
+
+        $values['paths'] = array_map($absolute, array_values((array) ($values['paths'] ?? ['database/schema'])));
+
+        // Without "patches", database/patches is used when it exists; paths given explicitly must exist.
+        $values['patches'] = array_key_exists('patches', $values)
+            ? array_map($absolute, array_values((array) $values['patches']))
+            : (is_dir($baseDir . '/database/patches') ? [$baseDir . '/database/patches'] : []);
 
         return new self(Config::fromArray($values), $factory);
     }

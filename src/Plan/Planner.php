@@ -27,6 +27,8 @@ use ErickComp\DeclarativeDatabaseMigrations\Definition\Database;
 use ErickComp\DeclarativeDatabaseMigrations\Definition\Sql;
 use ErickComp\DeclarativeDatabaseMigrations\Definition\Table;
 use ErickComp\DeclarativeDatabaseMigrations\Naming\IdentifierNamer;
+use ErickComp\DeclarativeDatabaseMigrations\Patch\DataPatchPlanner;
+use ErickComp\DeclarativeDatabaseMigrations\Patch\DataPatchTable;
 
 /**
  * Compares the declared schema with the live database and builds a {@see Plan}.
@@ -244,6 +246,14 @@ final class Planner
                     $object,
                 );
             }
+        }
+
+        if ($database->dataPatches() !== []) {
+            $patches = (new DataPatchPlanner(new DataPatchTable($this->connection, $this->config->patchesTable)))
+                ->plan($database->dataPatches());
+            array_push($steps, ...$patches['steps']);
+            array_push($notices, ...$patches['notices']);
+            array_push($problems, ...$patches['problems']);
         }
 
         if ($problems !== []) {
