@@ -618,7 +618,7 @@ final class DbmlLoader
 
         foreach ($extra->droppedColumns as [$name, , , $events, $line, $col]) {
             $this->checkDropped($events, $line, $col, 'Column ' . $table->name . '.' . $name);
-            $table->droppedColumnInHistory($name);
+            $table->droppedColumnInHistory($name, requireEmpty: $this->requiresEmpty($events));
         }
     }
 
@@ -722,7 +722,7 @@ final class DbmlLoader
             $this->previousNames($life->events, null, sprintf('Column %s.%s', $node->name, $life->name));
         }
 
-        $database->droppedTableInHistory($node->name);
+        $database->droppedTableInHistory($node->name, requireEmpty: $this->requiresEmpty($node->history));
     }
 
     /**
@@ -737,6 +737,12 @@ final class DbmlLoader
         $names = [];
 
         foreach ($events as $event) {
+            $requireEmpty = $event->settings->get('require_empty');
+
+            if ($requireEmpty !== null && $event->kind !== Event::DROPPED) {
+                throw $this->error($requireEmpty->line, $requireEmpty->column, 'require_empty only goes on a "dropped" line.');
+            }
+
             if (($event->kind === Event::CREATED || $event->kind === Event::RENAMED) && $event->name !== null) {
                 if ($event->kind === Event::CREATED && $names !== []) {
                     throw $this->error($event->line, $event->column, sprintf('%s: "created as" must come first.', $label));
@@ -773,6 +779,37 @@ final class DbmlLoader
                 throw $this->error($event->line, $event->column, sprintf('%s: "dropped" must be the last line of its history.', $label));
             }
         }
+    }
+
+    /**
+     * Whether the "dropped" line says [require_empty]: the drop happens only while the table has
+     * no rows, or the column no value other than NULL.
+     *
+     * @param list<Event> $events
+     */
+    private function requiresEmpty(array $events): bool
+    {
+        $requiresEmpty = false;
+
+        foreach ($events as $event) {
+            $setting = $event->settings->get('require_empty');
+
+            if ($setting === null) {
+                continue;
+            }
+
+            if ($event->kind !== Event::DROPPED) {
+                throw $this->error($setting->line, $setting->column, 'require_empty only goes on a "dropped" line.');
+            }
+
+            if ($setting->value !== null) {
+                throw $this->error($setting->line, $setting->column, 'require_empty takes no value: write [require_empty].');
+            }
+
+            $requiresEmpty = true;
+        }
+
+        return $requiresEmpty;
     }
 
     // ------------------------------------------------------------------ helpers

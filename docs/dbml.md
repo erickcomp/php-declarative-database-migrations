@@ -175,9 +175,9 @@ that exist in DBML keep their spelling (`Table`, `indexes`).
 | `options { <c> [...] }` | `Table` | One line per column: `backfill` (a literal, or SQL in backticks), `backfill_callback: 'Class::method'` (static callable that receives the row), `backfill_batch`, `deprecated`, `charset`, `collation`, `unsigned`, `fixed`. |
 | `indexes { (cols) [fulltext, unique, name] }` | `Table` | Indexes DBML cannot express, in DBML's index syntax. |
 | `platform <mysql\|postgresql\|sqlite\|sqlserver> [...]` | `Table` | `forPlatform()`: `engine`, `charset`, `collation`... |
-| `dropped { column <c> <type>? [...] { ... } }` | `Table` | Drops the column if it exists. Its life ends with `dropped [at, note]`; type and settings are a record only. |
+| `dropped { column <c> <type>? [...] { ... } }` | `Table` | Drops the column if it exists. Its life ends with `dropped [at, note, require_empty]`; type and settings are a record only. |
 | `SplitTable "<pattern>" [...]` | top level | Options of the split table whose template is `Table "<pattern>"` in the diagram. |
-| `dropped Table <name> { ... }` | top level | Drops the table if it exists. Columns and indexes in the body are a record only; `history` ends with `dropped [at, note]`; `column` keeps each column's life. |
+| `dropped Table <name> { ... }` | top level | Drops the table if it exists. Columns and indexes in the body are a record only; `history` ends with `dropped [at, note, require_empty]`; `column` keeps each column's life. |
 
 ### Split tables
 
@@ -209,6 +209,15 @@ foreign key.
   shows a notice. With PHP definitions this is an error; in DBML the drop is permanent history.
 - A table or column in `ignore` is never dropped, even when it is marked `dropped`.
 - Drops are destructive: they need `--allow-destructive`, or stay pending with `--skip-destructive`.
+- `require_empty` on a `dropped` line is `requireEmpty: true` of the PHP API: the column is dropped
+  only while it holds no value other than NULL, and the table only while it has no rows. Planning
+  fails otherwise, and apply checks again right before the DROP. It goes only on `dropped` lines:
+
+  ```
+  dropped {
+    column old_hash varchar(64) { dropped [at: '2026-12-14', require_empty] }
+  }
+  ```
 
 ### Intent and record
 
@@ -216,6 +225,7 @@ foreign key.
 | --- | --- | --- |
 | Table or column rename | yes | Renames the most recent old name that exists |
 | `dropped` (table or column) | yes | Drops it if it exists (destructive) |
+| `require_empty` on `dropped` | yes | Drops it only while it is empty |
 | `backfill`, `backfill_callback`, `backfill_batch` | yes | Values for NOT NULL columns on tables with rows |
 | `deprecated` | yes | The column becomes nullable |
 | `SplitTable` | yes | Template, instances ahead, evolve, freeze |
@@ -242,7 +252,9 @@ be removed. Dates in `at` are free text (`YYYY-MM-DD` recommended) and are not c
 | `deprecated()` | `options { c [deprecated] }` |
 | `backfill(...)` | `backfill`, ``backfill: `SQL` ``, `backfill_callback`, `backfill_batch` |
 | `dropColumn()` | `dropped { column ... }` |
+| `dropColumn(..., requireEmpty: true)` | `dropped [require_empty]` on the column |
 | `$s->dropTable()` | `dropped Table` |
+| `$s->dropTable(..., requireEmpty: true)` | `dropped [require_empty]` in its `history` |
 | `forPlatform()` | `platform <database> [...]` |
 | `$s->extend()` | `Table t [extend]` in `@ddm` (or a `.php` file calling `extend()`) |
 | `$s->splitTable(...)` | `Table "log_{year}"` + `SplitTable "log_{year}" [...]` |

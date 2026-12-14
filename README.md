@@ -113,6 +113,34 @@ $t->dropColumn('legacy_code');
 Indexes and foreign keys that use the dropped column are dropped with it. On SQL Server,
 default constraints are handled too.
 
+### Dropping only what is empty (`requireEmpty`)
+
+When you believe nothing uses a column any more and want the package to confirm it, drop it with
+`requireEmpty: true`. The column is dropped only while it holds no value other than NULL; a table
+dropped this way must have no rows.
+
+```php
+$t->dropColumn('old_hash', requireEmpty: true);
+$t->dropColumn('a', 'b', requireEmpty: true);          // applies to both
+$s->dropTable('old_sessions', requireEmpty: true);
+```
+
+- `plan` counts what would be lost (`SELECT COUNT(*) ... WHERE old_hash IS NOT NULL`, or the rows
+  of the table) and fails when that is not zero:
+  `Column users.old_hash has 1234 non-null value(s); requireEmpty: true forbids dropping it.`
+  Empty strings and zeros are values.
+- `apply` runs the same count again right before the DROP, in the same step, so data written
+  between `plan` and `apply` (or after a saved plan was made) is never lost. When it finds data it
+  stops: PostgreSQL, SQLite and SQL Server roll the whole apply back; MySQL and MariaDB stop before
+  the DROP, and the next apply resumes.
+- A pending data patch that runs before the drops (`BeforeSchema` or `BeforeDrops`) may be what
+  empties the column. Then `plan` only warns, and the check in `apply`, after the patch, decides.
+- `--allow-destructive` does not override `requireEmpty`: to drop data, remove `requireEmpty`.
+  `--skip-destructive` leaves the drop and its check out. A column or table that is already gone
+  is not checked.
+- A `NOT NULL` column has a value in every row, so it passes only when the table is empty. Declare
+  it `->deprecated()` first (it becomes nullable), clear it, then drop it with `requireEmpty`.
+
 ## Adding a NOT NULL column
 
 | Case | What the plan does |

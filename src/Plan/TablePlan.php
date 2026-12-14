@@ -13,4 +13,6 @@ final class TablePlan
     public array $warnings = [];
     /** @var list<string> */
     public array $problems = [];
+    /** @var list<string> drops with requireEmpty: true whose column holds data now */
+    public array $notEmpty = [];
 }
