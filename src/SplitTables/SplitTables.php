@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace ErickComp\DeclarativeDatabaseMigrations\Families;
+namespace ErickComp\DeclarativeDatabaseMigrations\SplitTables;
 
 use DateTimeImmutable;
 use DateTimeInterface;
@@ -11,17 +11,17 @@ use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use ErickComp\DeclarativeDatabaseMigrations\Dbal\TableBuilder;
 use ErickComp\DeclarativeDatabaseMigrations\Definition\Database;
 use ErickComp\DeclarativeDatabaseMigrations\Definition\DefinitionException;
-use ErickComp\DeclarativeDatabaseMigrations\Definition\TableFamily;
+use ErickComp\DeclarativeDatabaseMigrations\Definition\SplitTable;
 use ErickComp\DeclarativeDatabaseMigrations\Naming\IdentifierNamer;
 
 /**
- * Runtime access to table families, for applications that pick or create the table
+ * Runtime access to split tables, for applications that pick or create the table
  * of a period while running:
  *
- *     $table = $families->tableFor('log', new DateTimeImmutable());   // "log_2026"
- *     $families->ensure('log', new DateTimeImmutable('+1 year'));     // creates log_2027 if missing
+ *     $table = $splitTables->tableFor('log', new DateTimeImmutable());   // "log_2026"
+ *     $splitTables->ensure('log', new DateTimeImmutable('+1 year'));     // creates log_2027 if missing
  */
-final class Families
+final class SplitTables
 {
     /** @var array<string, true> tables known to exist, per process */
     private array $known = [];
@@ -32,10 +32,10 @@ final class Families
     ) {
     }
 
-    /** Table name of the instance that holds $date (periodic families) or of key $key. */
-    public function tableFor(string $family, DateTimeInterface|int|string $dateOrKey): string
+    /** Table name of the instance that holds $date (periodic split tables) or of key $key. */
+    public function tableFor(string $splitTable, DateTimeInterface|int|string $dateOrKey): string
     {
-        $definition = $this->family($family);
+        $definition = $this->splitTable($splitTable);
 
         return $definition->pattern->nameFor($this->keyFor($definition, $dateOrKey));
     }
@@ -44,9 +44,9 @@ final class Families
      * Creates the instance when it does not exist yet, with the template's structure.
      * Idempotent and cheap after the first call in a process. Returns the table name.
      */
-    public function ensure(string $family, DateTimeInterface|int|string $dateOrKey): string
+    public function ensure(string $splitTable, DateTimeInterface|int|string $dateOrKey): string
     {
-        $definition = $this->family($family);
+        $definition = $this->splitTable($splitTable);
         $name       = $definition->pattern->nameFor($this->keyFor($definition, $dateOrKey));
         $key        = strtolower($name);
 
@@ -75,10 +75,10 @@ final class Families
         return $name;
     }
 
-    /** @return list<string> existing instance tables of the family, oldest first */
-    public function instances(string $family): array
+    /** @return list<string> existing instance tables of the split table, oldest first */
+    public function instances(string $splitTable): array
     {
-        $definition = $this->family($family);
+        $definition = $this->splitTable($splitTable);
         $instances  = [];
 
         foreach ($this->connection->createSchemaManager()->introspectTableNames() as $tableName) {
@@ -95,21 +95,21 @@ final class Families
         return array_values($instances);
     }
 
-    private function family(string $name): TableFamily
+    private function splitTable(string $name): SplitTable
     {
-        foreach ($this->database->families() as $family) {
-            if (strcasecmp($family->name, $name) === 0) {
-                return $family;
+        foreach ($this->database->splitTables() as $splitTable) {
+            if (strcasecmp($splitTable->name, $name) === 0) {
+                return $splitTable;
             }
         }
 
-        throw new DefinitionException(sprintf('Unknown table family "%s".', $name));
+        throw new DefinitionException(sprintf('Unknown split table "%s".', $name));
     }
 
-    private function keyFor(TableFamily $family, DateTimeInterface|int|string $dateOrKey): string
+    private function keyFor(SplitTable $splitTable, DateTimeInterface|int|string $dateOrKey): string
     {
         return $dateOrKey instanceof DateTimeInterface
-            ? $family->pattern->keyForDate(DateTimeImmutable::createFromInterface($dateOrKey))
+            ? $splitTable->pattern->keyForDate(DateTimeImmutable::createFromInterface($dateOrKey))
             : (string) $dateOrKey;
     }
 }

@@ -7,7 +7,7 @@ namespace ErickComp\DeclarativeDatabaseMigrations\Definition;
 use DateTimeImmutable;
 
 /**
- * Table name pattern of a family, such as "log_{year}" or "events_{year}_{month}".
+ * Table name pattern of a split table, such as "log_{year}" or "events_{year}_{month}".
  *
  * Built-in segments: {year} (4 digits), {month} (2 digits), {yearmonth} (6 digits),
  * {n} (digits). Custom segments: {name:regex}, e.g. {tenant:[a-z]+}.
@@ -33,7 +33,7 @@ final class NamePattern
         $offset   = 0;
 
         if (preg_match_all('/\{([a-z_][a-z0-9_]*)(?::([^}]+))?\}/i', $pattern, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE) === 0) {
-            throw new DefinitionException(sprintf('Family pattern "%s" has no {segment}.', $pattern));
+            throw new DefinitionException(sprintf('Split table pattern "%s" has no {segment}.', $pattern));
         }
 
         foreach ($matches as $match) {
@@ -71,7 +71,7 @@ final class NamePattern
 
     /**
      * The instance key of a table name (e.g. "2026" for log_2026), or null when the
-     * name does not belong to the family.
+     * name does not belong to the split table.
      */
     public function keyOf(string $tableName): ?string
     {
@@ -90,7 +90,7 @@ final class NamePattern
             : explode('_', $key, count($this->segments));
 
         if (count($parts) !== count($this->segments)) {
-            throw new DefinitionException(sprintf('Key "%s" does not fit family pattern "%s".', $key, $this->pattern));
+            throw new DefinitionException(sprintf('Key "%s" does not fit split table pattern "%s".', $key, $this->pattern));
         }
 
         $name = $this->pattern;
@@ -100,7 +100,7 @@ final class NamePattern
         }
 
         if ($this->keyOf($name) === null) {
-            throw new DefinitionException(sprintf('Key "%s" does not fit family pattern "%s".', $key, $this->pattern));
+            throw new DefinitionException(sprintf('Key "%s" does not fit split table pattern "%s".', $key, $this->pattern));
         }
 
         return $name;
@@ -113,7 +113,7 @@ final class NamePattern
             Period::Year  => $date->format('Y'),
             Period::Month => $this->segments === ['yearmonth'] ? $date->format('Ym') : $date->format('Y_m'),
             Period::None  => throw new DefinitionException(sprintf(
-                'Family pattern "%s" is not periodic: it needs {year}, {yearmonth} or {year} and {month}.',
+                'Split table pattern "%s" is not periodic: it needs {year}, {yearmonth} or {year} and {month}.',
                 $this->pattern,
             )),
         };

@@ -12,14 +12,15 @@ tested on MySQL, MariaDB, PostgreSQL, SQLite and SQL Server.
   steps need `--allow-destructive`.
 - **Plan before apply.** Every step is shown with its SQL and classified as safe, destructive or
   blocking (table rewrite).
-- **Table families** for manual partitioning (`log_2025`, `log_2026`...): one template, created
-  ahead of time, never dropped, past periods left untouched by default.
+- **Split tables** for manual partitioning (`log_2025`, `log_2026`...): one template, created
+  ahead of time (also from a cron job), never dropped by omission, past periods left untouched
+  by default.
 - **NOT NULL columns on tables with data** get their values through `backfill()`, or the plan
   refuses to run.
 - **Data patches** for what a schema cannot say (splitting a column, moving rows): PHP classes
   that run once per database, inside the same apply as the schema changes.
 - **DBML as the source of truth.** `.dbml` files are read as definitions, with renames, drops,
-  backfills and families in `/* @ddm */` comments, so the file stays plain DBML.
+  backfills and split tables in `/* @ddm */` comments, so the file stays plain DBML.
 - Framework agnostic, with a [Laravel bridge](https://github.com/erickcomp/laravel-declarative-database-migrations).
 
 ## Requirements
@@ -125,12 +126,15 @@ default constraints are handled too.
 
 The same applies when an existing nullable column becomes `NOT NULL` and holds NULLs.
 
-## Table families (`log_{year}`)
+## Split tables (`log_{year}`)
+
+A split table is one logical table stored as many tables that share a structure and a name
+pattern, such as one log table per year.
 
 ```php
 use ErickComp\DeclarativeDatabaseMigrations\Definition\Evolve;
 
-$s->family('log', 'log_{year}', function (Table $t) {
+$s->splitTable('log', 'log_{year}', function (Table $t) {
     $t->id();
     $t->string('level', 10)->notNull();
     $t->text('message')->notNull();
@@ -149,10 +153,52 @@ $s->family('log', 'log_{year}', function (Table $t) {
   differ from the template are listed as notices.
 - Patterns: `{year}`, `{month}`, `{yearmonth}`, `{n}` and custom `{name:regex}` segments.
 
+### Split table commands
+
+`apply` creates the tables `ensureAhead()` requires, but deploys are not always frequent enough
+for a new year. These commands manage split tables between deploys:
+
+```bash
+vendor/bin/ddm split-tables:create                 # missing tables of every split table (for cron)
+vendor/bin/ddm split-tables:create log --ahead=2   # this time up to two periods ahead
+vendor/bin/ddm split-tables:create --dry-run       # only show what would be created
+vendor/bin/ddm split-tables:list                   # every table: current, missing, frozen, differing
+vendor/bin/ddm split-tables:drop log 2019 2020     # shows row counts and asks for confirmation
+vendor/bin/ddm split-tables:drop log --before=2022 --force
+```
+
+```
+log (log_{year}, ensureAhead 1, evolve: current period onward)
+  log_2019  frozen
+  log_2024  differs from the template, kept as it is (not evolved)
+  log_2026  current, matches the template
+  log_2027  missing: created by the next apply or split-tables:create
+```
+
+- `split-tables:create` only creates tables from the template. It never alters nor drops, so it
+  needs no confirmation. The argument takes split table names or patterns (default: all).
+- `split-tables:drop` is always destructive. It refuses the current period, later ones and any
+  table the definition requires (`ensureAhead()`, `instances()`), since the next apply would
+  create it again, empty; it also refuses keys that do not exist. Without a terminal it needs
+  `--force`. Frozen tables can be dropped; the command then reminds you to take them out of
+  `freeze()`.
+- Both take the apply lock and are recorded in the state table (`history` shows them with
+  source `split-tables:create` / `split-tables:drop`).
+
+Applications that create tables on demand use the runtime API:
+
+```php
+use ErickComp\DeclarativeDatabaseMigrations\SplitTables\SplitTables;
+
+$splitTables = new SplitTables($connection, $database);
+$table = $splitTables->tableFor('log', new DateTimeImmutable());   // "log_2026"
+$splitTables->ensure('log', 2027);                                 // creates log_2027 if missing
+```
+
 ## DBML definitions
 
 `.dbml` files in `paths` are definitions too, alongside `.php` files. Package-specific entries
-(renames with their history, drops, backfills, families, platform options, full-text indexes)
+(renames with their history, drops, backfills, split tables, platform options, full-text indexes)
 go in `/* @ddm ... */` comments, so dbdiagram, dbdocs and converters still read the file.
 
 ```dbml
@@ -237,8 +283,8 @@ that already has a schema can adopt the package without writing it by hand.
 ```bash
 vendor/bin/ddm schema-from-db                                 # writes to the first of "paths"
 vendor/bin/ddm schema-from-db --out database/schema --tables='users,log_*'
-vendor/bin/ddm schema-from-db --family='log_{year}'           # use this pattern instead of guessing
-vendor/bin/ddm schema-from-db --no-families                   # one file per table
+vendor/bin/ddm schema-from-db --split-table='log_{year}'      # use this pattern instead of guessing
+vendor/bin/ddm schema-from-db --no-split-tables               # one file per table
 vendor/bin/ddm schema-from-db --dry-run                       # print the files, write nothing
 vendor/bin/ddm schema-from-db --force                         # overwrite files that already exist
 ```
@@ -246,7 +292,7 @@ vendor/bin/ddm schema-from-db --force                         # overwrite files 
 ```
 Read 4 tables.
   users                                    -> database/schema/users.php
-  log_2024, log_2025, log_2026             -> database/schema/log.php  (suggested family "log", pattern log_{year})
+  log_2024, log_2025, log_2026             -> database/schema/log.php  (suggested split table "log", pattern log_{year})
 Notices:
   - log_2027 does not exist: ensureAhead(0) keeps the plan empty; use ensureAhead(1) to create it on the next apply.
   - log_2024 differs from the template (missing column: context). Frozen in the definition.
@@ -257,11 +303,11 @@ A plan with these files shows no changes. Review them before committing.
 // database/schema/log.php
 // Generated by `ddm schema-from-db` from MySQL (app) on 2026-12-09. Review before committing.
 // Columns accept NULL unless they say notNull() (php.nullable_by_default is on).
-// Suggested family: log_2024, log_2025, log_2026 match "log_{year}". The template comes from log_2026.
+// Suggested split table: log_2024, log_2025, log_2026 match "log_{year}". The template comes from log_2026.
 // log_2024 differs from the template (missing column: context), so it is frozen.
 
 return static function (Database $s): void {
-    $s->family('log', 'log_{year}', static function (Table $t): void {
+    $s->splitTable('log', 'log_{year}', static function (Table $t): void {
         $t->id();
         $t->string('level', 10)->notNull();
         $t->text('message')->notNull();
@@ -281,8 +327,8 @@ return static function (Database $s): void {
   `timestamps()`, `foreignId('user_id')->constrained()`); the explicit `column($name, $type)` form
   is the fallback. Index and foreign key names are written only when they do not follow the
   naming convention. On MySQL and MariaDB, engine, charset and collation go in `forPlatform()`.
-- **Families**: tables whose names differ only by a number (`log_2025`, `events_202611`,
-  `events_2026_11`, `shard_3`) and that share most of their columns are written as one family.
+- **Split tables**: tables whose names differ only by a number (`log_2025`, `events_202611`,
+  `events_2026_11`, `shard_3`) and that share most of their columns are written as one split table.
   The newest table gives the template. Older tables that differ from it are frozen, so they stay
   as they are and the plan does not report them. `ensureAhead()` covers the periods that already
   exist, so nothing is created.
@@ -290,7 +336,7 @@ return static function (Database $s): void {
   left out, so a schema can be adopted a few tables at a time. Ignored columns are left out too.
 - Existing files are not overwritten without `--force`.
 - `--format=dbml` writes one DBML file instead (`schema.dbml`, or the `.dbml` file named by
-  `--out`), with families and platform options in a `@ddm` block. See [DBML definitions](docs/dbml.md).
+  `--out`), with split tables and platform options in a `@ddm` block. See [DBML definitions](docs/dbml.md).
 
 ## Data patches
 
@@ -370,7 +416,7 @@ Before running anything, `apply plan.json` plans again and refuses, changing not
 - the structure of the managed tables changed since the plan was made (columns, indexes,
   foreign keys; ignored tables and columns do not count);
 - planning now gives different steps: the definition changed, rows arrived and an added
-  NOT NULL column now needs a backfill, or a new year needs a new family instance;
+  NOT NULL column now needs a backfill, or a new year needs a new split table instance;
 - the file was edited (the steps no longer match their hash), or it was made for another
   kind of database.
 
@@ -432,6 +478,11 @@ $migrator->state()->history();                         // list<StateRecord>, new
 $database->dataPatch('2026_12_11_split_full_name', new SplitFullName());
 $migrator->patchStatus($database);                     // list<PatchStatus>
 $migrator->markPatchesApplied($database, ['2026_12_11_split_full_name']);
+
+// Split tables (what the split-tables commands run)
+$migrator->createSplitTables($database);              // missing tables; ['log'], ahead: 2 to narrow or widen
+$migrator->dropSplitTables($database, 'log', ['2019'], review: fn (Plan $plan): bool => true);
+$migrator->splitTableStatus($database);               // list<InstanceStatus>
 
 // Definition files that describe the database (tables already in $database are left out)
 $result = (new DefinitionGenerator($connection, $config))->generate($database);

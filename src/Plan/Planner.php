@@ -66,17 +66,7 @@ final class Planner
         $this->skipped            = [];
         $this->destructiveObjects = [];
 
-        $this->platform   = $this->connection->getDatabasePlatform();
-        $schemaManager    = $this->connection->createSchemaManager();
-        $this->comparator = $schemaManager->createComparator(new ComparatorConfig(
-            detectRenamedColumns: false,
-            detectRenamedIndexes: false,
-            reportModifiedIndexes: false,
-        ));
-        $this->builder = new TableBuilder(
-            $this->platform,
-            new IdentifierNamer($this->platform instanceof AbstractMySQLPlatform ? 64 : 63),
-        );
+        $schemaManager = $this->prepare();
 
         /** @var array<string, DbalTable> $current */
         $current = [];
@@ -138,12 +128,12 @@ final class Planner
             array_push($problems, ...$tablePlan->problems);
         }
 
-        foreach ($database->families() as $family) {
+        foreach ($database->splitTables() as $splitTable) {
             $existing = [];
 
             foreach ($current as $key => $table) {
                 $name        = Names::table($table);
-                $instanceKey = $family->pattern->keyOf($name);
+                $instanceKey = $splitTable->pattern->keyOf($name);
 
                 if ($instanceKey === null || isset($handled[$key])) {
                     continue;
@@ -152,29 +142,29 @@ final class Planner
                 $handled[$key]          = true;
                 $existing[$instanceKey] = true;
 
-                if ($family->isFrozen($instanceKey)) {
+                if ($splitTable->isFrozen($instanceKey)) {
                     continue;
                 }
 
-                $tablePlan = $this->planTable($family->template, $name, $table);
+                $tablePlan = $this->planTable($splitTable->template, $name, $table);
 
-                if ($family->evolves($instanceKey, $now)) {
+                if ($splitTable->evolves($instanceKey, $now)) {
                     array_push($steps, ...$tablePlan->steps);
                     array_push($warnings, ...$tablePlan->warnings);
                     array_push($problems, ...$tablePlan->problems);
                 } elseif ($tablePlan->steps !== []) {
                     $notices[] = sprintf(
-                        '%s differs from the template of family "%s" and is kept as it is (evolve: %s).',
+                        '%s differs from the template of split table "%s" and is kept as it is (evolve: %s).',
                         $name,
-                        $family->name,
-                        $family->evolve->describe(),
+                        $splitTable->name,
+                        $splitTable->evolve->describe(),
                     );
                 }
             }
 
-            foreach ($family->requiredKeys($now) as $instanceKey) {
+            foreach ($splitTable->requiredKeys($now) as $instanceKey) {
                 if (! isset($existing[$instanceKey])) {
-                    $created[] = [$family->template, $family->pattern->nameFor($instanceKey)];
+                    $created[] = [$splitTable->template, $splitTable->pattern->nameFor($instanceKey)];
                 }
             }
         }
@@ -263,6 +253,47 @@ final class Planner
         array_push($notices, ...$database->notices());
 
         return new Plan($steps, $warnings, $notices, $schemaHash, $this->skipped);
+    }
+
+    /**
+     * What a plan would change in an existing table to match $definition, as step descriptions;
+     * empty when the table already matches. Used to report split table instances that differ
+     * from their template.
+     *
+     * @return list<string>
+     */
+    public function differences(Table $definition, string $name, DbalTable $current): array
+    {
+        $this->prepare();
+        $this->skip = SkipDestructive::none();
+
+        return array_map(static fn (Step $step): string => $step->description, $this->planTable($definition, $name, $current)->steps);
+    }
+
+    /** The CREATE TABLE step of a new table built from $definition (deprecated columns left out). */
+    public function createStep(Table $definition, string $name): Step
+    {
+        $this->prepare();
+        $table = $this->builder->build($definition, $name, excludeColumns: self::deprecatedColumns($definition));
+
+        return new Step(Phase::Create, $name, 'create table ' . $name, $this->platform->getCreateTableSQL($table));
+    }
+
+    private function prepare(): \Doctrine\DBAL\Schema\AbstractSchemaManager
+    {
+        $this->platform   = $this->connection->getDatabasePlatform();
+        $schemaManager    = $this->connection->createSchemaManager();
+        $this->comparator = $schemaManager->createComparator(new ComparatorConfig(
+            detectRenamedColumns: false,
+            detectRenamedIndexes: false,
+            reportModifiedIndexes: false,
+        ));
+        $this->builder = new TableBuilder(
+            $this->platform,
+            new IdentifierNamer($this->platform instanceof AbstractMySQLPlatform ? 64 : 63),
+        );
+
+        return $schemaManager;
     }
 
     /**

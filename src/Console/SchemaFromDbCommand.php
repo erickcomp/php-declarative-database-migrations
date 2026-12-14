@@ -14,7 +14,7 @@ use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 
-#[AsCommand(name: 'schema-from-db', description: 'Write definition files from the existing database, suggesting table families')]
+#[AsCommand(name: 'schema-from-db', description: 'Write definition files from the existing database, suggesting split tables')]
 final class SchemaFromDbCommand extends Command
 {
     protected function configure(): void
@@ -23,9 +23,9 @@ final class SchemaFromDbCommand extends Command
             ->addOption('config', 'c', InputOption::VALUE_REQUIRED, 'Configuration file', 'ddm.php')
             ->addOption('out', 'o', InputOption::VALUE_REQUIRED, 'Directory to write to (default: the first of "paths")')
             ->addOption('tables', 't', InputOption::VALUE_REQUIRED, 'Only these tables, comma-separated: names, globs or /regex/')
-            ->addOption('family', 'f', InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Family pattern to use, such as log_{year}, instead of guessing')
-            ->addOption('no-families', null, InputOption::VALUE_NONE, 'Do not look for families: one file per table')
-            ->addOption('format', null, InputOption::VALUE_REQUIRED, 'php (one file per table or family) or dbml (one DBML file)', 'php')
+            ->addOption('split-table', 's', InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Split table pattern to use, such as log_{year}, instead of guessing')
+            ->addOption('no-split-tables', null, InputOption::VALUE_NONE, 'Do not look for split tables: one file per table')
+            ->addOption('format', null, InputOption::VALUE_REQUIRED, 'php (one file per table or split table) or dbml (one DBML file)', 'php')
             ->addOption('force', null, InputOption::VALUE_NONE, 'Overwrite files that already exist')
             ->addOption('dry-run', null, InputOption::VALUE_NONE, 'Print the files instead of writing them');
     }
@@ -51,8 +51,8 @@ final class SchemaFromDbCommand extends Command
 
         $result = (new DefinitionGenerator($connection, $file->config))->generate($declared, new GenerationOptions(
             tables: is_string($tables) && $tables !== '' ? array_values(array_filter(array_map(trim(...), explode(',', $tables)))) : [],
-            families: array_values(array_map(strval(...), (array) $input->getOption('family'))),
-            guessFamilies: ! $input->getOption('no-families'),
+            splitTables: array_values(array_map(strval(...), (array) $input->getOption('split-table'))),
+            guessSplitTables: ! $input->getOption('no-split-tables'),
             format: $format,
             dbmlFile: $dbmlFile,
         ));

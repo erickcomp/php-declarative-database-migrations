@@ -18,6 +18,8 @@ use ErickComp\DeclarativeDatabaseMigrations\Plan\Planner;
 use ErickComp\DeclarativeDatabaseMigrations\Plan\SavedPlan;
 use ErickComp\DeclarativeDatabaseMigrations\Plan\SchemaFingerprint;
 use ErickComp\DeclarativeDatabaseMigrations\Plan\SkipDestructive;
+use ErickComp\DeclarativeDatabaseMigrations\Plan\SplitTablePlanner;
+use ErickComp\DeclarativeDatabaseMigrations\SplitTables\InstanceStatus;
 use ErickComp\DeclarativeDatabaseMigrations\Plan\Step;
 use ErickComp\DeclarativeDatabaseMigrations\State\StateTable;
 use Throwable;
@@ -32,6 +34,8 @@ final class Migrator
 {
     public const string SOURCE_LIVE  = 'live';
     public const string SOURCE_SAVED = 'saved';
+    public const string SOURCE_SPLIT_TABLES_CREATE = 'split-tables:create';
+    public const string SOURCE_SPLIT_TABLES_DROP   = 'split-tables:drop';
 
     private readonly StateTable $state;
     private readonly ApplyLock $lock;
@@ -210,6 +214,65 @@ final class Migrator
 
             return $this->run($plan, self::SOURCE_SAVED, $allowDestructive, $review, $onStep, $definitionHash ?? $saved->definitionHash);
         }, $this->config->lockTimeout);
+    }
+
+    /**
+     * Creates the instances the split tables require now and nothing else (no ALTER, no drop),
+     * under the apply lock and recorded in the state table. For a cron job between deploys.
+     *
+     * @param list<string>               $names  split tables; empty for all
+     * @param int|null                   $ahead  periods ahead to create this time, instead of ensureAhead
+     * @param (Closure(Plan): bool)|null $review
+     * @param (Closure(Step): void)|null $onStep
+     */
+    public function createSplitTables(
+        Database $database,
+        array $names = [],
+        ?int $ahead = null,
+        ?Closure $review = null,
+        ?Closure $onStep = null,
+        ?string $definitionHash = null,
+        ?DateTimeImmutable $now = null,
+    ): ApplyResult {
+        return $this->lock->synchronized(function () use ($database, $names, $ahead, $review, $onStep, $definitionHash, $now): ApplyResult {
+            $plan = (new SplitTablePlanner($this->connection, $this->config))->creation($database, $names, $ahead, $now);
+
+            return $this->run($plan, self::SOURCE_SPLIT_TABLES_CREATE, false, $review, $onStep, $definitionHash);
+        }, $this->config->lockTimeout);
+    }
+
+    /**
+     * Drops old instances of a split table: always destructive, so $review should ask.
+     *
+     * @param list<string>               $keys   instances to drop, such as 2019; or $before
+     * @param (Closure(Plan): bool)|null $review
+     * @param (Closure(Step): void)|null $onStep
+     */
+    public function dropSplitTables(
+        Database $database,
+        string $name,
+        array $keys = [],
+        ?string $before = null,
+        ?Closure $review = null,
+        ?Closure $onStep = null,
+        ?string $definitionHash = null,
+        ?DateTimeImmutable $now = null,
+    ): ApplyResult {
+        return $this->lock->synchronized(function () use ($database, $name, $keys, $before, $review, $onStep, $definitionHash, $now): ApplyResult {
+            $plan = (new SplitTablePlanner($this->connection, $this->config))->drop($database, $name, $keys, $before, $now);
+
+            return $this->run($plan, self::SOURCE_SPLIT_TABLES_DROP, true, $review, $onStep, $definitionHash);
+        }, $this->config->lockTimeout);
+    }
+
+    /**
+     * @param list<string> $names split tables; empty for all
+     *
+     * @return list<InstanceStatus>
+     */
+    public function splitTableStatus(Database $database, array $names = [], ?DateTimeImmutable $now = null): array
+    {
+        return (new SplitTablePlanner($this->connection, $this->config))->status($database, $names, $now);
     }
 
     /**

@@ -45,7 +45,7 @@ final readonly class TableBuilder
     }
 
     /**
-     * @param string                      $name           table name to build (differs from the definition for family instances)
+     * @param string                      $name           table name to build (differs from the definition for split table instances)
      * @param array<string, DbalColumn>   $columnOverrides lower-cased name => column to use instead of the declared one
      * @param list<DbalColumn>            $extraColumns    columns kept from the database (undeclared, not dropped)
      * @param list<DbalIndex>             $extraIndexes

@@ -7,7 +7,7 @@ namespace ErickComp\DeclarativeDatabaseMigrations\Generation;
 use ErickComp\DeclarativeDatabaseMigrations\Definition\Table;
 
 /**
- * The statements that declare one table (or a family template), as written by {@see TableWriter}.
+ * The statements that declare one table (or a split table template), as written by {@see TableWriter}.
  */
 final readonly class TableCode
 {
@@ -37,7 +37,7 @@ final readonly class TableCode
         }
     }
 
-    /** Compares structure only, so that two family instances can be told apart. */
+    /** Compares structure only, so that two split table instances can be told apart. */
     public function sameAs(self $other): bool
     {
         return $this->render('') === $other->render('');

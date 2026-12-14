@@ -8,10 +8,10 @@ use DateTimeImmutable;
 use ErickComp\DeclarativeDatabaseMigrations\Definition\Database;
 use ErickComp\DeclarativeDatabaseMigrations\Definition\Evolve;
 use ErickComp\DeclarativeDatabaseMigrations\Definition\Table;
-use ErickComp\DeclarativeDatabaseMigrations\Definition\TableFamily;
+use ErickComp\DeclarativeDatabaseMigrations\Definition\SplitTable;
 use ErickComp\DeclarativeDatabaseMigrations\Plan\Phase;
 
-final class TableFamilyTest extends IntegrationTestCase
+final class SplitTableTest extends IntegrationTestCase
 {
     private DateTimeImmutable $now;
 
@@ -21,11 +21,11 @@ final class TableFamilyTest extends IntegrationTestCase
         $this->now = new DateTimeImmutable('2026-12-09 10:00:00');
     }
 
-    /** @param \Closure(TableFamily): void|null $configure */
+    /** @param \Closure(SplitTable): void|null $configure */
     private function logs(bool $withRequestId = false, ?\Closure $configure = null): Database
     {
         return $this->define(static function (Database $s) use ($withRequestId, $configure): void {
-            $family = $s->family('log', 'log_{year}', static function (Table $t) use ($withRequestId): void {
+            $splitTable = $s->splitTable('log', 'log_{year}', static function (Table $t) use ($withRequestId): void {
                 $t->id();
                 $t->string('level', 10);
                 $t->text('message');
@@ -38,7 +38,7 @@ final class TableFamilyTest extends IntegrationTestCase
             })->ensureAhead(1);
 
             if ($configure !== null) {
-                $configure($family);
+                $configure($splitTable);
             }
         });
     }
@@ -76,7 +76,7 @@ final class TableFamilyTest extends IntegrationTestCase
             array_map(static fn ($s) => $s->description, $plan->steps),
         );
         self::assertSame([Phase::Expand, Phase::Expand], array_map(static fn ($s) => $s->phase, $plan->steps));
-        self::assertStringContainsString('log_2025 differs from the template of family "log"', implode("\n", $plan->notices));
+        self::assertStringContainsString('log_2025 differs from the template of split table "log"', implode("\n", $plan->notices));
         self::assertNotContains('request_id', $this->columnNames('log_2025'));
         $this->assertConverged($this->logs(withRequestId: true), now: $this->now);
     }
@@ -86,7 +86,7 @@ final class TableFamilyTest extends IntegrationTestCase
         $this->apply($this->logs(), now: new DateTimeImmutable('2024-06-01'));   // 2024, 2025
         $this->apply($this->logs(), now: $this->now);                            // 2026, 2027
 
-        $database = $this->logs(withRequestId: true, configure: static function (TableFamily $f): void {
+        $database = $this->logs(withRequestId: true, configure: static function (SplitTable $f): void {
             $f->evolve(Evolve::since(2025))->freeze(['2026']);
         });
 
@@ -101,17 +101,17 @@ final class TableFamilyTest extends IntegrationTestCase
 
     public function testRuntimeApi(): void
     {
-        $families = new \ErickComp\DeclarativeDatabaseMigrations\Families\Families($this->connection, $this->logs());
+        $splitTables = new \ErickComp\DeclarativeDatabaseMigrations\SplitTables\SplitTables($this->connection, $this->logs());
 
-        self::assertSame('log_2026', $families->tableFor('log', $this->now));
-        self::assertSame('log_2031', $families->tableFor('log', 2031));
-        self::assertSame([], $families->instances('log'));
+        self::assertSame('log_2026', $splitTables->tableFor('log', $this->now));
+        self::assertSame('log_2031', $splitTables->tableFor('log', 2031));
+        self::assertSame([], $splitTables->instances('log'));
 
-        self::assertSame('log_2031', $families->ensure('log', 2031));
-        self::assertSame('log_2031', $families->ensure('log', '2031'));
-        self::assertSame('log_2026', $families->ensure('log', $this->now));
+        self::assertSame('log_2031', $splitTables->ensure('log', 2031));
+        self::assertSame('log_2031', $splitTables->ensure('log', '2031'));
+        self::assertSame('log_2026', $splitTables->ensure('log', $this->now));
 
-        self::assertSame(['log_2026', 'log_2031'], $families->instances('log'));
+        self::assertSame(['log_2026', 'log_2031'], $splitTables->instances('log'));
         $this->connection->insert('log_2031', ['level' => 'info', 'message' => 'hi', 'created_at' => '2031-01-01 00:00:00']);
 
         // Tables created at runtime match the template: the plan only creates the missing next year.

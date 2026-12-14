@@ -249,8 +249,8 @@ final class DbmlLoaderTest extends TestCase
         yield 'ddm unknown option' => ["Table t {\n  id int\n}\n/* @ddm\nTable t {\n  options { id [nope] }\n}\n*/", 'Unknown option "nope"'];
         yield 'history must end on current name' => ["Table t {\n  id int\n}\n/* @ddm\nTable t {\n  history {\n    created as a\n    renamed to b\n  }\n}\n*/", 'the last name in its history is "b"'];
         yield 'callback not callable' => ["Table t {\n  id int\n}\n/* @ddm\nTable t {\n  options { id [backfill_callback: 'App\\Nope::x'] }\n}\n*/", 'backfill_callback "App\\Nope::x" is not callable'];
-        yield 'family without table' => ["Table t {\n  id int\n}\n/* @ddm\nFamily \"log_{year}\" [ensure_ahead: 1]\n*/", 'Family "log_{year}" has no Table'];
-        yield 'unknown evolve' => ["Table \"log_{year}\" {\n  id int\n}\n/* @ddm\nFamily \"log_{year}\" [evolve: 'sometimes']\n*/", 'Unknown evolve "sometimes"'];
+        yield 'split table without table' => ["Table t {\n  id int\n}\n/* @ddm\nSplitTable \"log_{year}\" [ensure_ahead: 1]\n*/", 'Split table "log_{year}" has no Table'];
+        yield 'unknown evolve' => ["Table \"log_{year}\" {\n  id int\n}\n/* @ddm\nSplitTable \"log_{year}\" [evolve: 'sometimes']\n*/", 'Unknown evolve "sometimes"'];
         yield 'declared and dropped in life' => ["Table t {\n  id int\n}\n/* @ddm\nTable t {\n  column id {\n    created as id\n    dropped\n  }\n}\n*/", 'cannot be dropped'];
         yield 'ref to unknown table' => ["Table t {\n  id int\n}\nRef: x.id > t.id", 'table x is not declared'];
     }

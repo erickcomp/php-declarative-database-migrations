@@ -43,7 +43,7 @@ final readonly class TableWriter
     }
 
     /**
-     * @param bool         $template     write a family template: explicit names that contain the table
+     * @param bool         $template     write a split table template: explicit names that contain the table
      *                                   name use "{table}" instead
      * @param list<string> $skipColumns  lower-cased names of columns left out (ignored by the configuration)
      */

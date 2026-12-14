@@ -60,7 +60,7 @@ final class DefinitionGenerator
                 continue;
             }
 
-            if ($declared !== null && ($declared->getTable($name) !== null || $declared->familyOf($name) !== null || isset($dropped[strtolower($name)]))) {
+            if ($declared !== null && ($declared->getTable($name) !== null || $declared->splitTableOf($name) !== null || isset($dropped[strtolower($name)]))) {
                 $skipped[] = $name;
 
                 continue;
@@ -84,18 +84,18 @@ final class DefinitionGenerator
             return $ignored;
         };
 
-        [$families, $notices] = (new FamilyDetector($writer, $skipColumns(...)))->detect(
+        [$splitTables, $notices] = (new SplitTableDetector($writer, $skipColumns(...)))->detect(
             array_values($tables),
             $now,
-            $options->families,
-            $options->guessFamilies,
+            $options->splitTables,
+            $options->guessSplitTables,
         );
 
-        $inFamily = [];
+        $inSplitTable = [];
 
-        foreach ($families as $family) {
-            foreach ($family->tables as $name) {
-                $inFamily[strtolower($name)] = true;
+        foreach ($splitTables as $splitTable) {
+            foreach ($splitTable->tables as $name) {
+                $inSplitTable[strtolower($name)] = true;
             }
         }
 
@@ -109,7 +109,7 @@ final class DefinitionGenerator
         $byFile   = [];
 
         foreach ($tables as $key => $table) {
-            if (isset($inFamily[$key])) {
+            if (isset($inSplitTable[$key])) {
                 continue;
             }
 
@@ -124,26 +124,26 @@ final class DefinitionGenerator
             $database->table($name, static fn (Table $t) => $code->applyTo($t));
         }
 
-        foreach ($families as $family) {
-            $file = self::fileName($family->name, $files, 'family');
+        foreach ($splitTables as $splitTable) {
+            $file = self::fileName($splitTable->name, $files, 'split_table');
 
-            array_push($notices, ...$family->template->notes);
+            array_push($notices, ...$splitTable->template->notes);
 
-            $files[$file]    = self::renderFamily($family, $phpHeader);
-            $contents[$file] = $family->tables;
-            $byFile[$file]   = $family;
-            $definition = $database->family(
-                $family->name,
-                $family->pattern->pattern,
-                static fn (Table $t) => $family->template->applyTo($t),
+            $files[$file]    = self::renderSplitTable($splitTable, $phpHeader);
+            $contents[$file] = $splitTable->tables;
+            $byFile[$file]   = $splitTable;
+            $definition = $database->splitTable(
+                $splitTable->name,
+                $splitTable->pattern->pattern,
+                static fn (Table $t) => $splitTable->template->applyTo($t),
             );
 
-            if ($family->ensureAhead !== null) {
-                $definition->ensureAhead($family->ensureAhead);
+            if ($splitTable->ensureAhead !== null) {
+                $definition->ensureAhead($splitTable->ensureAhead);
             }
 
-            if ($family->frozen !== []) {
-                $definition->freeze(array_map(strval(...), array_keys($family->frozen)));
+            if ($splitTable->frozen !== []) {
+                $definition->freeze(array_map(strval(...), array_keys($splitTable->frozen)));
             }
         }
 
@@ -169,7 +169,7 @@ final class DefinitionGenerator
      * planned, so the differences are those of the file itself.
      *
      * @param array<string, list<string>>     $contents
-     * @param array<string, FamilySuggestion> $byFile
+     * @param array<string, SplitTableSuggestion> $byFile
      * @param list<string>                    $skipped
      * @param list<string>                    $notices
      * @param array<string, DbalTable>        $tables
@@ -190,28 +190,28 @@ final class DefinitionGenerator
         $plain    = [];
 
         foreach ($contents as $file => $names) {
-            $family = $byFile[$file] ?? null;
+            $splitTable = $byFile[$file] ?? null;
 
-            if ($family === null) {
+            if ($splitTable === null) {
                 array_push($plain, ...$names);
 
                 continue;
             }
 
-            $groups[]   = [$names, $options->dbmlFile, $family];
+            $groups[]   = [$names, $options->dbmlFile, $splitTable];
             $comments[] = sprintf(
-                'Suggested family: %s match "%s". The template comes from %s.',
-                implode(', ', $family->tables),
-                $family->pattern->pattern,
-                $family->templateTable,
+                'Suggested split table: %s match "%s". The template comes from %s.',
+                implode(', ', $splitTable->tables),
+                $splitTable->pattern->pattern,
+                $splitTable->templateTable,
             );
 
-            foreach ($family->frozen as $key => $why) {
-                $comments[] = sprintf('%s differs from the template (%s), so it is frozen.', $family->pattern->nameFor((string) $key), $why);
+            foreach ($splitTable->frozen as $key => $why) {
+                $comments[] = sprintf('%s differs from the template (%s), so it is frozen.', $splitTable->pattern->nameFor((string) $key), $why);
             }
 
-            if ($family->ensureAhead === 0 && $family->nextTable !== null) {
-                $comments[] = sprintf('%s does not exist yet; ensure_ahead: 1 creates it on the next apply.', $family->nextTable);
+            if ($splitTable->ensureAhead === 0 && $splitTable->nextTable !== null) {
+                $comments[] = sprintf('%s does not exist yet; ensure_ahead: 1 creates it on the next apply.', $splitTable->nextTable);
             }
         }
 
@@ -358,46 +358,46 @@ final class DefinitionGenerator
             . "};\n";
     }
 
-    private static function renderFamily(FamilySuggestion $family, string $header): string
+    private static function renderSplitTable(SplitTableSuggestion $splitTable, string $header): string
     {
         $comments = [sprintf(
-            'Suggested family: %s match "%s". The template comes from %s.',
-            implode(', ', $family->tables),
-            $family->pattern->pattern,
-            $family->templateTable,
+            'Suggested split table: %s match "%s". The template comes from %s.',
+            implode(', ', $splitTable->tables),
+            $splitTable->pattern->pattern,
+            $splitTable->templateTable,
         )];
 
-        foreach ($family->frozen as $key => $why) {
-            $comments[] = sprintf('%s differs from the template (%s), so it is frozen.', $family->pattern->nameFor((string) $key), $why);
+        foreach ($splitTable->frozen as $key => $why) {
+            $comments[] = sprintf('%s differs from the template (%s), so it is frozen.', $splitTable->pattern->nameFor((string) $key), $why);
         }
 
-        foreach ($family->template->notes as $note) {
+        foreach ($splitTable->template->notes as $note) {
             $comments[] = 'Review: ' . $note;
         }
 
         /** @var list<array{string, ?string}> $chain */
         $chain = [];
 
-        if ($family->ensureAhead !== null) {
+        if ($splitTable->ensureAhead !== null) {
             $chain[] = [
-                sprintf('->ensureAhead(%d)', $family->ensureAhead),
-                $family->ensureAhead === 0 && $family->nextTable !== null
-                    ? sprintf('%s does not exist yet; ensureAhead(1) creates it on the next apply', $family->nextTable)
+                sprintf('->ensureAhead(%d)', $splitTable->ensureAhead),
+                $splitTable->ensureAhead === 0 && $splitTable->nextTable !== null
+                    ? sprintf('%s does not exist yet; ensureAhead(1) creates it on the next apply', $splitTable->nextTable)
                     : null,
             ];
         }
 
-        if ($family->frozen !== []) {
-            $chain[] = [sprintf('->freeze(%s)', Statement::value(array_map(strval(...), array_keys($family->frozen)))), null];
+        if ($splitTable->frozen !== []) {
+            $chain[] = [sprintf('->freeze(%s)', Statement::value(array_map(strval(...), array_keys($splitTable->frozen)))), null];
         }
 
         $code = self::preamble($header, $comments)
             . sprintf(
-                "    \$s->family(%s, %s, static function (Table \$t): void {\n",
-                Statement::value($family->name),
-                Statement::value($family->pattern->pattern),
+                "    \$s->splitTable(%s, %s, static function (Table \$t): void {\n",
+                Statement::value($splitTable->name),
+                Statement::value($splitTable->pattern->pattern),
             )
-            . $family->template->render('        ') . "\n"
+            . $splitTable->template->render('        ') . "\n"
             . '    })';
 
         if ($chain === []) {

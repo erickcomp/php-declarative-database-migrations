@@ -77,7 +77,7 @@ final class SchemaFromDbTest extends IntegrationTestCase
         self::assertStringNotContainsString('->nullable()', $users);
     }
 
-    public function testFamilyIsSuggestedAndOldInstancesThatDifferAreFrozen(): void
+    public function testSplitTableIsSuggestedAndOldInstancesThatDifferAreFrozen(): void
     {
         $this->createLog('log_2024', withContext: false);
         $this->createLog('log_2025');
@@ -88,15 +88,15 @@ final class SchemaFromDbTest extends IntegrationTestCase
 
         self::assertSame(['log.php'], array_keys($result->files));
         self::assertSame(['log_2024', 'log_2025', 'log_2026'], $result->contents['log.php']);
-        self::assertStringContainsString("\$s->family('log', 'log_{year}', static function (Table \$t): void {", $code);
+        self::assertStringContainsString("\$s->splitTable('log', 'log_{year}', static function (Table \$t): void {", $code);
         self::assertStringContainsString("\$t->index(['level', 'created_at']);", $code);
         self::assertStringContainsString('->ensureAhead(0) // log_2027 does not exist yet', $code);
         self::assertStringContainsString("->freeze(['2024']);", $code);
         self::assertStringContainsString('log_2024 differs from the template (missing column: context)', $code);
 
-        $family = $result->database->families()[0];
-        self::assertTrue($family->isFrozen('2024'));
-        self::assertFalse($family->isFrozen('2025'));
+        $splitTable = $result->database->splitTables()[0];
+        self::assertTrue($splitTable->isFrozen('2024'));
+        self::assertFalse($splitTable->isFrozen('2025'));
     }
 
     public function testEnsureAheadCoversTheTablesThatAlreadyExist(): void
@@ -132,22 +132,22 @@ final class SchemaFromDbTest extends IntegrationTestCase
         self::assertStringContainsString('too different', implode("\n", $result->notices));
     }
 
-    public function testAFamilyPatternCanBeGiven(): void
+    public function testASplitTablePatternCanBeGiven(): void
     {
         $this->createLog('log_2026');
 
-        $result = $this->generateAndCheck(new GenerationOptions(families: ['log_{year}']));
+        $result = $this->generateAndCheck(new GenerationOptions(splitTables: ['log_{year}']));
 
         self::assertSame(['log.php'], array_keys($result->files));
         self::assertStringContainsString("'log_{year}'", $result->files['log.php']);
     }
 
-    public function testFamiliesCanBeTurnedOff(): void
+    public function testSplitTablesCanBeTurnedOff(): void
     {
         $this->createLog('log_2025');
         $this->createLog('log_2026');
 
-        $result = $this->generateAndCheck(new GenerationOptions(guessFamilies: false));
+        $result = $this->generateAndCheck(new GenerationOptions(guessSplitTables: false));
 
         self::assertSame(['log_2025.php', 'log_2026.php'], array_keys($result->files));
     }
@@ -206,7 +206,7 @@ final class SchemaFromDbTest extends IntegrationTestCase
         }
     }
 
-    public function testDbmlFamilyUsesThePatternAsTheTemplateName(): void
+    public function testDbmlSplitTableUsesThePatternAsTheTemplateName(): void
     {
         $this->createLog('log_2024', withContext: false);
         $this->createLog('log_2025');
@@ -216,9 +216,9 @@ final class SchemaFromDbTest extends IntegrationTestCase
         $dbml   = $result->files['logs.dbml'];
 
         self::assertStringContainsString('Table "log_{year}" {', $dbml);
-        self::assertStringContainsString("Family \"log_{year}\" [ensure_ahead: 0, freeze: '2024']", $dbml);
+        self::assertStringContainsString("SplitTable \"log_{year}\" [ensure_ahead: 0, freeze: '2024']", $dbml);
         self::assertStringContainsString('// log_2024 differs from the template', $dbml);
-        self::assertStringContainsString('suggested family "log", pattern log_{year}', implode("\n", $result->summary($this->dir)));
+        self::assertStringContainsString('suggested split table "log", pattern log_{year}', implode("\n", $result->summary($this->dir)));
     }
 
     private function generateAndCheck(GenerationOptions $options = new GenerationOptions(), ?Config $config = null): GenerationResult

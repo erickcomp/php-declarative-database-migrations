@@ -44,7 +44,7 @@ Table users {
   }
 }
 
-Family "log_{year}" [ensure_ahead: 1, freeze: '2019, 2020']
+SplitTable "log_{year}" [ensure_ahead: 1, freeze: '2019, 2020']
 
 dropped Table produtos {
   history { dropped [at: '2026-12-10'] }
@@ -176,17 +176,17 @@ that exist in DBML keep their spelling (`Table`, `indexes`).
 | `indexes { (cols) [fulltext, unique, name] }` | `Table` | Indexes DBML cannot express, in DBML's index syntax. |
 | `platform <mysql\|postgresql\|sqlite\|sqlserver> [...]` | `Table` | `forPlatform()`: `engine`, `charset`, `collation`... |
 | `dropped { column <c> <type>? [...] { ... } }` | `Table` | Drops the column if it exists. Its life ends with `dropped [at, note]`; type and settings are a record only. |
-| `Family "<pattern>" [...]` | top level | Options of the family whose template is `Table "<pattern>"` in the diagram. |
+| `SplitTable "<pattern>" [...]` | top level | Options of the split table whose template is `Table "<pattern>"` in the diagram. |
 | `dropped Table <name> { ... }` | top level | Drops the table if it exists. Columns and indexes in the body are a record only; `history` ends with `dropped [at, note]`; `column` keeps each column's life. |
 
-### Families
+### Split tables
 
 The template is a quoted table name with the pattern, such as `Table "log_{year}" { ... }`. That
 is valid DBML, so a plain viewer shows a table named `log_{year}`, read as "the log table of each
 year". Any table whose name contains `{` is a template and is never created as such. Patterns are
 those of the PHP API: `{year}`, `{month}`, `{yearmonth}`, `{n}` and `{name:regex}`.
 
-`Family "log_{year}" [...]` options, all optional:
+`SplitTable "log_{year}" [...]` options, all optional:
 
 - `name`: defaults to the text before the first `{`, without the trailing `_`;
 - `ensure_ahead: n`: `ensureAhead(n)`;
@@ -218,7 +218,7 @@ foreign key.
 | `dropped` (table or column) | yes | Drops it if it exists (destructive) |
 | `backfill`, `backfill_callback`, `backfill_batch` | yes | Values for NOT NULL columns on tables with rows |
 | `deprecated` | yes | The column becomes nullable |
-| `Family` | yes | Template, instances ahead, evolve, freeze |
+| `SplitTable` | yes | Template, instances ahead, evolve, freeze |
 | `platform`, `charset`, `collation`, `unsigned`, `fixed`, `fulltext` | yes | Structure |
 | `type changed from`, `at`, `note` | no | Record |
 | Definitions inside `dropped Table`, type of a dropped column | no | Record |
@@ -245,13 +245,13 @@ be removed. Dates in `at` are free text (`YYYY-MM-DD` recommended) and are not c
 | `$s->dropTable()` | `dropped Table` |
 | `forPlatform()` | `platform <database> [...]` |
 | `$s->extend()` | `Table t [extend]` in `@ddm` (or a `.php` file calling `extend()`) |
-| `$s->family(...)` | `Table "log_{year}"` + `Family "log_{year}" [...]` |
+| `$s->splitTable(...)` | `Table "log_{year}"` + `SplitTable "log_{year}" [...]` |
 
 ## Writing DBML from an existing database
 
 `ddm schema-from-db --format=dbml` writes one `schema.dbml` (or the file named by
 `--out path/app.dbml`) with every table and ref, and a `@ddm` block at the end with what DBML
-cannot express: families, platform options, column charset and collation, full-text indexes.
+cannot express: split tables, platform options, column charset and collation, full-text indexes.
 As with the PHP format, a plan right after it is empty. The generator knows no history, so the
 file has no renames or drops.
 

@@ -328,7 +328,7 @@ final class DbmlTest extends IntegrationTestCase
         self::assertSame('example.com', $this->connection->fetchOne('SELECT domain FROM users'));
     }
 
-    public function testFamilyTemplateNamedByItsPattern(): void
+    public function testSplitTableTemplateNamedByItsPattern(): void
     {
         $dbml = <<<'DBML'
             Table users {
@@ -344,16 +344,16 @@ final class DbmlTest extends IntegrationTestCase
             }
 
             /* @ddm
-            Family "log_{year}" [ensure_ahead: 1, evolve: 'since 2026', freeze: '2019, 2020']
+            SplitTable "log_{year}" [ensure_ahead: 1, evolve: 'since 2026', freeze: '2019, 2020']
             */
             DBML;
 
         $now      = new DateTimeImmutable('2026-12-09');
         $database = $this->load($dbml);
-        $family   = $database->families()[0];
+        $splitTable   = $database->splitTables()[0];
 
-        self::assertSame('log', $family->name);
-        self::assertTrue($family->isFrozen('2019'));
+        self::assertSame('log', $splitTable->name);
+        self::assertTrue($splitTable->isFrozen('2019'));
         self::assertNull($database->getTable('log_{year}'));
 
         $plan = $this->apply($database, now: $now);
@@ -412,7 +412,7 @@ final class DbmlTest extends IntegrationTestCase
                 $t->foreign(['tenant', 'account_number'], 'entries_account_fk')->references(['tenant', 'number'])->on('accounts')->onDelete('cascade')->onUpdate('restrict');
             });
 
-            $s->family('audit', 'audit_{yearmonth}', static function (Table $t): void {
+            $s->splitTable('audit', 'audit_{yearmonth}', static function (Table $t): void {
                 $t->id();
                 $t->string('action', 30);
                 $t->index('action', '{table}_action_idx');

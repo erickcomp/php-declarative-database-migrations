@@ -10,6 +10,9 @@ use ErickComp\DeclarativeDatabaseMigrations\Console\PatchesCommand;
 use ErickComp\DeclarativeDatabaseMigrations\Console\PatchesMarkAppliedCommand;
 use ErickComp\DeclarativeDatabaseMigrations\Console\PlanCommand;
 use ErickComp\DeclarativeDatabaseMigrations\Console\SchemaFromDbCommand;
+use ErickComp\DeclarativeDatabaseMigrations\Console\SplitTablesCreateCommand;
+use ErickComp\DeclarativeDatabaseMigrations\Console\SplitTablesDropCommand;
+use ErickComp\DeclarativeDatabaseMigrations\Console\SplitTablesListCommand;
 use ErickComp\DeclarativeDatabaseMigrations\Dbml\DbmlException;
 use ErickComp\DeclarativeDatabaseMigrations\Execution\StalePlan;
 use Symfony\Component\Console\Application;
@@ -75,6 +78,7 @@ final class CliTest extends IntegrationTestCase
         $application->addCommands([
             new PlanCommand(), new ApplyCommand(), new HistoryCommand(), new SchemaFromDbCommand(),
             new PatchesCommand(), new PatchesMarkAppliedCommand(),
+            new SplitTablesCreateCommand(), new SplitTablesDropCommand(), new SplitTablesListCommand(),
         ]);
         $application->setAutoExit(false);
 
@@ -105,6 +109,54 @@ final class CliTest extends IntegrationTestCase
         $history = $this->command('history', []);
         self::assertStringContainsString('applied', $history->getDisplay());
         self::assertStringContainsString('saved', $history->getDisplay());
+    }
+
+    public function testSplitTableCommands(): void
+    {
+        file_put_contents($this->dir . '/schema/log.php', <<<'PHP'
+            <?php
+            use ErickComp\DeclarativeDatabaseMigrations\Definition\{Database, Table};
+
+            return static function (Database $s): void {
+                $s->splitTable('log', 'log_{year}', static function (Table $t): void {
+                    $t->id();
+                    $t->string('message', 200);
+                })->ensureAhead(1);
+            };
+            PHP);
+
+        $year = (int) date('Y');
+
+        $dryRun = $this->command('split-tables:create', ['--dry-run' => true]);
+        self::assertStringContainsString('would create table log_' . $year, $dryRun->getDisplay());
+        self::assertNotContains('log_' . $year, $this->tableNames());
+
+        $create = $this->command('split-tables:create', ['split-tables' => ['log'], '--ahead' => '2']);
+        self::assertSame(0, $create->getStatusCode(), $create->getDisplay());
+        self::assertStringContainsString('create table log_' . ($year + 2), $create->getDisplay());
+        self::assertNotContains('tags', $this->tableNames(), 'split-tables:create creates nothing else.');
+
+        $this->command('split-tables:create', ['--ahead' => '0']);
+        (new \ErickComp\DeclarativeDatabaseMigrations\SplitTables\SplitTables($this->connection, (new \ErickComp\DeclarativeDatabaseMigrations\Loader\DefinitionLoader())->load([$this->dir . '/schema'])))
+            ->ensure('log', (string) ($year - 5));
+
+        $list = $this->command('split-tables:list', []);
+        self::assertStringContainsString('log (log_{year}, ensureAhead 1', $list->getDisplay());
+        self::assertMatchesRegularExpression('/log_' . $year . '\s+current, matches the template/', $list->getDisplay());
+
+        $refused = $this->command('split-tables:drop', ['split-table' => 'log', 'keys' => [(string) ($year - 5)]]);
+        self::assertSame(1, $refused->getStatusCode());
+        self::assertStringContainsString('use --force', $refused->getDisplay());
+        self::assertContains('log_' . ($year - 5), $this->tableNames());
+
+        $drop = $this->command('split-tables:drop', ['split-table' => 'log', '--before' => (string) $year, '--force' => true]);
+        self::assertSame(0, $drop->getStatusCode(), $drop->getDisplay());
+        self::assertStringContainsString('drop table log_' . ($year - 5) . ' (0 rows)', $drop->getDisplay());
+        self::assertNotContains('log_' . ($year - 5), $this->tableNames());
+
+        $history = $this->command('history', []);
+        self::assertStringContainsString('split-tables:drop', $history->getDisplay());
+        self::assertStringContainsString('split-tables:create', $history->getDisplay());
     }
 
     public function testApplyRefusesAStaleFile(): void
@@ -171,7 +223,7 @@ final class CliTest extends IntegrationTestCase
         self::assertSame(0, $this->command('plan', ['--exit-code' => true])->getStatusCode());
     }
 
-    public function testSchemaFromDbWritesTheUndeclaredTablesAndAFamily(): void
+    public function testSchemaFromDbWritesTheUndeclaredTablesAndASplitTable(): void
     {
         foreach (['log_2025', 'log_2026'] as $table) {
             $this->connection->executeStatement(sprintf('CREATE TABLE %s (id INTEGER NOT NULL PRIMARY KEY, message VARCHAR(200) NOT NULL)', $table));
@@ -182,7 +234,7 @@ final class CliTest extends IntegrationTestCase
         $generate = $this->command('schema-from-db', []);
 
         self::assertSame(0, $generate->getStatusCode(), $generate->getDisplay());
-        self::assertStringContainsString('suggested family "log", pattern log_{year}', $generate->getDisplay());
+        self::assertStringContainsString('suggested split table "log", pattern log_{year}', $generate->getDisplay());
         self::assertStringContainsString('shows no changes', $generate->getDisplay());
         self::assertFileExists($this->dir . '/schema/log.php');
         self::assertFileExists($this->dir . '/schema/notes.php');

@@ -539,10 +539,10 @@ final class Parser
 
                 if ($token->isWord('Table')) {
                     $this->document->ddmTables[] = $this->ddmTable();
-                } elseif ($token->isWord('Family')) {
+                } elseif ($token->isWord('SplitTable')) {
                     $this->take();
                     $name = $this->name();
-                    $this->document->families[] = [$name, $this->optionalSettings(), $token->line, $token->column];
+                    $this->document->splitTables[] = [$name, $this->optionalSettings(), $token->line, $token->column];
                 } elseif ($token->isWord('dropped') && $this->peek(1)->isWord('Table')) {
                     $this->take();
                     $this->take();
@@ -556,7 +556,7 @@ final class Parser
 
                     $this->document->droppedTables[] = $table;
                 } else {
-                    throw $this->error($token, sprintf('Unexpected %s in @ddm block; expected Table, Family or dropped Table.', $token->describe()));
+                    throw $this->error($token, sprintf('Unexpected %s in @ddm block; expected Table, SplitTable or dropped Table.', $token->describe()));
                 }
             }
         } finally {

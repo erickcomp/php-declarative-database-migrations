@@ -12,7 +12,7 @@ use DateTimeImmutable;
  * log_2026, log_2027 (manual partitioning). Tables matching the pattern are never
  * dropped by the planner.
  */
-final class TableFamily
+final class SplitTable
 {
     public readonly NamePattern $pattern;
     public private(set) int $ensureAhead = 0;
@@ -43,7 +43,7 @@ final class TableFamily
 
         if ($this->pattern->period === Period::None) {
             throw new DefinitionException(sprintf(
-                'Family "%s" has a non-periodic pattern; use instances() instead of ensureAhead().',
+                'Split table "%s" has a non-periodic pattern; use instances() instead of ensureAhead().',
                 $this->name,
             ));
         }

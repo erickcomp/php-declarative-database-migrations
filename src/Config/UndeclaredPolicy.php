@@ -6,7 +6,7 @@ namespace ErickComp\DeclarativeDatabaseMigrations\Config;
 
 /**
  * What the planner does with objects that exist in the database but are neither
- * declared, ignored nor part of a family.
+ * declared, ignored nor part of a split table.
  */
 enum UndeclaredPolicy: string
 {

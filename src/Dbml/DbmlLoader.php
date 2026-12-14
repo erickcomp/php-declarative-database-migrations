@@ -29,7 +29,7 @@ use ErickComp\DeclarativeDatabaseMigrations\Definition\Table;
 
 /**
  * Adds what a DBML file declares to a {@see Database}: the diagram (tables, refs, enums,
- * partials) and the @ddm blocks (history, options, families, drops).
+ * partials) and the @ddm blocks (history, options, split tables, drops).
  *
  * Columns follow DBML: nullable unless "not null" or "pk".
  */
@@ -92,11 +92,11 @@ final class DbmlLoader
             $extras[$key] = $extra;
         }
 
-        /** @var array<string, array{string, Settings, int, int}> $familyOptions */
-        $familyOptions = [];
+        /** @var array<string, array{string, Settings, int, int}> $splitTableOptions */
+        $splitTableOptions = [];
 
-        foreach ($this->document->families as $family) {
-            $familyOptions[strtolower($family[0])] = $family;
+        foreach ($this->document->splitTables as $splitTable) {
+            $splitTableOptions[strtolower($splitTable[0])] = $splitTable;
         }
 
         foreach ($this->document->tables as $node) {
@@ -110,8 +110,8 @@ final class DbmlLoader
             unset($extras[strtolower($node->name)]);
 
             if (str_contains($node->name, '{')) {
-                $this->family($node, $extra, $familyOptions[strtolower($node->name)] ?? null, $database);
-                unset($familyOptions[strtolower($node->name)]);
+                $this->splitTable($node, $extra, $splitTableOptions[strtolower($node->name)] ?? null, $database);
+                unset($splitTableOptions[strtolower($node->name)]);
 
                 continue;
             }
@@ -135,8 +135,8 @@ final class DbmlLoader
             throw $this->error($extra->line, $extra->column, sprintf('@ddm Table %s has no Table %s in the diagram of this file.', $extra->name, $extra->name));
         }
 
-        foreach ($familyOptions as [$pattern, , $line, $column]) {
-            throw $this->error($line, $column, sprintf('Family "%s" has no Table "%s" in the diagram of this file.', $pattern, $pattern));
+        foreach ($splitTableOptions as [$pattern, , $line, $column]) {
+            throw $this->error($line, $column, sprintf('Split table "%s" has no Table "%s" in the diagram of this file.', $pattern, $pattern));
         }
 
         foreach ($this->document->refs as $ref) {
@@ -517,13 +517,13 @@ final class DbmlLoader
         $toName   = $this->tableName($to->table);
 
         if (str_contains($toName, '{')) {
-            throw $this->error($ref->line, $ref->column, sprintf('A foreign key cannot reference the family template %s.', $toName));
+            throw $this->error($ref->line, $ref->column, sprintf('A foreign key cannot reference the split table template %s.', $toName));
         }
 
         $table = ($inlineTable !== null && strcasecmp($inlineTable->name, $fromName) === 0 ? $inlineTable : null)
             ?? $this->tables[strtolower($fromName)]
             ?? $database?->getTable($fromName)
-            ?? $this->familyTemplate($fromName, $database)
+            ?? $this->splitTableTemplate($fromName, $database)
             ?? throw $this->error($ref->line, $ref->column, sprintf(
                 'Ref %s: table %s is not declared in this file or in a file loaded before it.',
                 $ref->left->text(),
@@ -552,11 +552,11 @@ final class DbmlLoader
         });
     }
 
-    private function familyTemplate(string $name, ?Database $database): ?Table
+    private function splitTableTemplate(string $name, ?Database $database): ?Table
     {
-        foreach ($database?->families() ?? [] as $family) {
-            if ($family->pattern->pattern === $name) {
-                return $family->template;
+        foreach ($database?->splitTables() ?? [] as $splitTable) {
+            if ($splitTable->pattern->pattern === $name) {
+                return $splitTable->template;
             }
         }
 
@@ -662,14 +662,14 @@ final class DbmlLoader
         });
     }
 
-    private function family(TableNode $node, ?DdmTable $extra, ?array $options, Database $database): void
+    private function splitTable(TableNode $node, ?DdmTable $extra, ?array $options, Database $database): void
     {
         $settings = $options[1] ?? new Settings();
         $pattern  = $node->name;
         $name     = $this->stringSetting($settings, 'name')
             ?? (trim((string) preg_replace('/\{[^}]*\}.*$/', '', $pattern), '_') ?: $pattern);
 
-        $family = $this->wrap($node->line, $node->column, fn () => $database->family($name, $pattern, function (Table $table) use ($node, $extra): void {
+        $splitTable = $this->wrap($node->line, $node->column, fn () => $database->splitTable($name, $pattern, function (Table $table) use ($node, $extra): void {
             $this->defineTable($table, $node);
 
             if ($extra !== null) {
@@ -677,19 +677,19 @@ final class DbmlLoader
             }
         }));
 
-        $this->tables[strtolower($pattern)] = $family->template;
+        $this->tables[strtolower($pattern)] = $splitTable->template;
         [$line, $col] = $options === null ? [$node->line, $node->column] : [$options[2], $options[3]];
 
-        $this->wrap($line, $col, function () use ($family, $settings): void {
+        $this->wrap($line, $col, function () use ($splitTable, $settings): void {
             foreach ($settings->items as $setting) {
                 match ($setting->name) {
                     'name'         => null,
-                    'ensure_ahead' => $family->ensureAhead((int) ($setting->value?->text ?? 1)),
-                    'evolve'       => $family->evolve($this->evolve($setting)),
-                    'freeze'       => $family->freeze(self::list($this->requireString($setting))),
-                    'instances'    => $family->instances($this->callable($setting, 'instances')),
+                    'ensure_ahead' => $splitTable->ensureAhead((int) ($setting->value?->text ?? 1)),
+                    'evolve'       => $splitTable->evolve($this->evolve($setting)),
+                    'freeze'       => $splitTable->freeze(self::list($this->requireString($setting))),
+                    'instances'    => $splitTable->instances($this->callable($setting, 'instances')),
                     default        => throw $this->error($setting->line, $setting->column, sprintf(
-                        'Unknown family option "%s"; use name, ensure_ahead, evolve, freeze or instances.',
+                        'Unknown split table option "%s"; use name, ensure_ahead, evolve, freeze or instances.',
                         $setting->name,
                     )),
                 };

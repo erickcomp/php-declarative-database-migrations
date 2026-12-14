@@ -11,7 +11,7 @@ use ErickComp\DeclarativeDatabaseMigrations\Definition\Evolve;
 use ErickComp\DeclarativeDatabaseMigrations\Definition\NamePattern;
 use ErickComp\DeclarativeDatabaseMigrations\Definition\Period;
 use ErickComp\DeclarativeDatabaseMigrations\Definition\Table;
-use ErickComp\DeclarativeDatabaseMigrations\Definition\TableFamily;
+use ErickComp\DeclarativeDatabaseMigrations\Definition\SplitTable;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -60,17 +60,17 @@ final class NamePatternTest extends TestCase
 
     public function testEnsureAheadAcrossYearEnd(): void
     {
-        $family = (new TableFamily('log', 'log_{year}', new Table('log')))->ensureAhead(1);
+        $splitTable = (new SplitTable('log', 'log_{year}', new Table('log')))->ensureAhead(1);
 
-        self::assertSame(['2026', '2027'], $family->requiredKeys(new DateTimeImmutable('2026-12-31 23:59:59')));
-        self::assertSame(['2027', '2028'], $family->requiredKeys(new DateTimeImmutable('2027-01-01 00:00:00')));
+        self::assertSame(['2026', '2027'], $splitTable->requiredKeys(new DateTimeImmutable('2026-12-31 23:59:59')));
+        self::assertSame(['2027', '2028'], $splitTable->requiredKeys(new DateTimeImmutable('2027-01-01 00:00:00')));
     }
 
     public function testMonthlyEnsureAheadAcrossYearEnd(): void
     {
-        $family = (new TableFamily('events', 'events_{yearmonth}', new Table('events')))->ensureAhead(2);
+        $splitTable = (new SplitTable('events', 'events_{yearmonth}', new Table('events')))->ensureAhead(2);
 
-        self::assertSame(['202611', '202612', '202701'], $family->requiredKeys(new DateTimeImmutable('2026-11-30')));
+        self::assertSame(['202611', '202612', '202701'], $splitTable->requiredKeys(new DateTimeImmutable('2026-11-30')));
     }
 
     /** @return iterable<string, array{Evolve, string, bool}> */
