@@ -19,6 +19,8 @@ final readonly class Step
      * @param (Closure(Connection, ?int): void)|null $action data operation run instead of $sql (batched backfills,
      *                                                       data patches), given the connection and the id of the
      *                                                       apply in the state table; $sql then only describes it
+     * @param list<EmptinessCheck>             $checks  run before the step; a non-zero count stops the apply
+     *                                                   (drops declared with requireEmpty: true)
      */
     public function __construct(
         public Phase $phase,
@@ -30,17 +32,18 @@ final readonly class Step
         public array $params = [],
         public array $types = [],
         public ?Closure $action = null,
+        public array $checks = [],
     ) {
     }
 
     /**
      * The step as plain data, as written to saved plans.
      *
-     * @return array{phase: string, table: string, description: string, sql: list<string>, params: list<list<mixed>>, types: list<list<string>>, destructive: bool, blocking: bool, data_operation: bool}
+     * @return array{phase: string, table: string, description: string, sql: list<string>, params: list<list<mixed>>, types: list<list<string>>, destructive: bool, blocking: bool, data_operation: bool, checks?: list<array{sql: string, what: string}>}
      */
     public function toArray(): array
     {
-        return [
+        $array = [
             'phase'          => $this->phase->label(),
             'table'          => $this->table,
             'description'    => $this->description,
@@ -51,6 +54,13 @@ final readonly class Step
             'blocking'       => $this->blocking,
             'data_operation' => $this->action !== null,
         ];
+
+        // Only when present, so that plans and hashes of steps without checks stay as they were.
+        if ($this->checks !== []) {
+            $array['checks'] = array_map(static fn (EmptinessCheck $check): array => $check->toArray(), $this->checks);
+        }
+
+        return $array;
     }
 
     public function risk(): string

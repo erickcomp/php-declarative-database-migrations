@@ -82,6 +82,14 @@ final readonly class Executor
 
     private function runStep(Step $step, ?int $runId): void
     {
+        foreach ($step->checks as $check) {
+            $count = $check->count($this->connection);
+
+            if ($count !== 0) {
+                throw new NotEmpty($check->describeFailure($count) . ' Nothing was dropped.');
+            }
+        }
+
         if ($step->action !== null) {
             ($step->action)($this->connection, $runId);
 

@@ -177,6 +177,10 @@ final readonly class SavedPlan
             blocking: (bool) ($s['blocking'] ?? false),
             params: array_values((array) ($s['params'] ?? [])),
             types: array_values((array) ($s['types'] ?? [])),
+            checks: array_values(array_map(
+                static fn (mixed $c): EmptinessCheck => new EmptinessCheck((string) ($c['sql'] ?? ''), (string) ($c['what'] ?? '')),
+                (array) ($s['checks'] ?? []),
+            )),
         ), $this->steps);
 
         return new Plan($steps, $this->warnings, $this->notices, $this->schemaHash);

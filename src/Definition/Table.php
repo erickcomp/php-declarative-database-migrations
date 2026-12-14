@@ -17,9 +17,9 @@ final class Table
     public private(set) array $foreignKeys = [];
     /** @var list<string>|null */
     public private(set) ?array $primaryKey = null;
-    /** @var array<string, true> keyed by lower-cased name */
+    /** @var array<string, bool> lower-cased name => whether the column must be empty to be dropped */
     private array $droppedColumns = [];
-    /** @var array<string, true> keyed by lower-cased name; dropped unless declared (DBML history) */
+    /** @var array<string, bool> same, for drops recorded as history (dropped unless declared, DBML) */
     private array $historicalDroppedColumns = [];
     /** @var list<string> names the table had before, oldest first */
     public private(set) array $previousNames = [];
@@ -232,12 +232,20 @@ final class Table
     // ------------------------------------------------------ evolution helpers
 
     /**
-     * Declares that the column must not exist. Idempotent: when the column is already
+     * Declares that the columns must not exist. Idempotent: when a column is already
      * gone the step disappears from the plan, so the line can stay until every
      * environment has applied it.
+     *
+     * With requireEmpty: true, a column is dropped only while it holds no value other than
+     * NULL: planning fails otherwise, and apply checks again right before the DROP.
+     * Example: dropColumn('old_hash', requireEmpty: true).
+     *
+     * @param string|bool ...$names column names, then optionally requireEmpty: true (named argument)
      */
-    public function dropColumn(string ...$names): void
+    public function dropColumn(string|bool ...$names): void
     {
+        [$names, $requireEmpty] = DropArguments::read($names, 'dropColumn');
+
         foreach ($names as $name) {
             $key = strtolower($name);
 
@@ -245,7 +253,7 @@ final class Table
                 throw new DefinitionException(sprintf('Column "%s.%s" is both declared and dropped.', $this->name, $name));
             }
 
-            $this->droppedColumns[$key] = true;
+            $this->droppedColumns[$key] = $requireEmpty;
         }
     }
 
@@ -272,10 +280,12 @@ final class Table
      * A column that was dropped at some point, recorded as history: it is dropped when it exists,
      * unless the table declares a column with that name again (then the declaration wins).
      */
-    public function droppedColumnInHistory(string ...$names): void
+    public function droppedColumnInHistory(string|bool ...$names): void
     {
+        [$names, $requireEmpty] = DropArguments::read($names, 'droppedColumnInHistory');
+
         foreach ($names as $name) {
-            $this->historicalDroppedColumns[strtolower($name)] = true;
+            $this->historicalDroppedColumns[strtolower($name)] = $requireEmpty;
         }
     }
 
@@ -336,6 +346,18 @@ final class Table
 
         return isset($this->droppedColumns[$key])
             || (isset($this->historicalDroppedColumns[$key]) && ! isset($this->columns[$key]));
+    }
+
+    /** Whether the column is dropped only when it holds no value (requireEmpty: true). */
+    public function columnDropRequiresEmpty(string $name): bool
+    {
+        $key = strtolower($name);
+
+        if (isset($this->droppedColumns[$key])) {
+            return $this->droppedColumns[$key];
+        }
+
+        return ! isset($this->columns[$key]) && ($this->historicalDroppedColumns[$key] ?? false);
     }
 
     /** @return list<string> lower-cased names */

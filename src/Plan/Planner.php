@@ -50,6 +50,8 @@ final class Planner
     private array $skipped = [];
     /** @var array<string, true> lower-cased objects (table, table.column) that destructive steps touch */
     private array $destructiveObjects = [];
+    /** @var list<string> drops declared with requireEmpty: true whose object holds data now */
+    private array $notEmpty = [];
 
     public function __construct(
         private readonly Connection $connection,
@@ -65,6 +67,7 @@ final class Planner
         $this->skip               = $skip ?? SkipDestructive::none();
         $this->skipped            = [];
         $this->destructiveObjects = [];
+        $this->notEmpty           = [];
 
         $schemaManager = $this->prepare();
 
@@ -126,6 +129,7 @@ final class Planner
             array_push($steps, ...$tablePlan->steps);
             array_push($warnings, ...$tablePlan->warnings);
             array_push($problems, ...$tablePlan->problems);
+            array_push($this->notEmpty, ...$tablePlan->notEmpty);
         }
 
         foreach ($database->splitTables() as $splitTable) {
@@ -152,6 +156,7 @@ final class Planner
                     array_push($steps, ...$tablePlan->steps);
                     array_push($warnings, ...$tablePlan->warnings);
                     array_push($problems, ...$tablePlan->problems);
+                    array_push($this->notEmpty, ...$tablePlan->notEmpty);
                 } elseif ($tablePlan->steps !== []) {
                     $notices[] = sprintf(
                         '%s differs from the template of split table "%s" and is kept as it is (evolve: %s).',
@@ -187,12 +192,19 @@ final class Planner
                 continue;
             }
 
+            $checks = [];
+
+            if ($database->tableDropRequiresEmpty($name)) {
+                $checks[] = $this->emptinessCheck(EmptinessCheck::forTable($this->connection, Names::table($current[$key])), $this->notEmpty);
+            }
+
             $steps[] = new Step(
                 Phase::Drop,
                 $name,
-                'drop table ' . $name,
+                'drop table ' . $name . ($checks === [] ? '' : ' (requireEmpty)'),
                 [$this->platform->getDropTableSQL(Names::table($current[$key]))],
                 destructive: true,
+                checks: $checks,
             );
         }
 
@@ -244,6 +256,21 @@ final class Planner
             array_push($steps, ...$patches['steps']);
             array_push($notices, ...$patches['notices']);
             array_push($problems, ...$patches['problems']);
+        }
+
+        // A pending data patch that runs before the drops may be what empties the object: then
+        // the check on apply, which runs after the patch, decides.
+        $patchBeforeDrops = array_any(
+            $steps,
+            static fn (Step $step): bool => $step->phase === Phase::PatchBeforeSchema || $step->phase === Phase::PatchBeforeDrops,
+        );
+
+        foreach ($this->notEmpty as $message) {
+            if ($patchBeforeDrops) {
+                $warnings[] = $message . ' A pending data patch runs before the drop; apply checks again after it and stops if it is still not empty.';
+            } else {
+                $problems[] = $message;
+            }
         }
 
         if ($problems !== []) {
@@ -391,6 +418,7 @@ final class Planner
         $keptColumns    = [];
         $droppedColumns = [];
         $ignoredColumns = [];
+        $contractChecks = [];
 
         foreach ($currentColumns as $key => $column) {
             if ($definition->hasColumn($key)) {
@@ -408,6 +436,16 @@ final class Planner
                 }
 
                 $droppedColumns[$key] = $column;
+
+                if ($definition->columnDropRequiresEmpty($key)) {
+                    $contractChecks[] = $this->emptinessCheck(
+                        EmptinessCheck::forColumn($this->connection, $name, $columnName),
+                        $result->notEmpty,
+                        $column->getNotnull()
+                            ? ' It is NOT NULL, so every row has a value: declare it ->deprecated() (nullable) and clear it first, then drop it.'
+                            : '',
+                    );
+                }
 
                 continue;
             }
@@ -584,7 +622,7 @@ final class Planner
         $this->addAlterStep($result, Phase::Expand, $name, $current, $expand);
         array_push($result->steps, ...$dataSteps);
         $this->addAlterStep($result, Phase::Finalize, $name, $expand, $finalized, fromIsPlanned: true);
-        $this->addAlterStep($result, Phase::Contract, $name, $finalized, $final, fromIsPlanned: true);
+        $this->addAlterStep($result, Phase::Contract, $name, $finalized, $final, fromIsPlanned: true, checks: $contractChecks);
 
         return $result;
     }
@@ -627,6 +665,7 @@ final class Planner
      *                            SQL Server needs introspected default constraint names to alter
      *                            or drop defaults, so there the statements are computed at apply
      *                            time, against the live table.
+     * @param list<EmptinessCheck> $checks run on apply before the step
      */
     private function addAlterStep(
         TablePlan $result,
@@ -635,6 +674,7 @@ final class Planner
         DbalTable $from,
         DbalTable $to,
         bool $fromIsPlanned = false,
+        array $checks = [],
     ): void {
         $diff = $this->comparator->compareTables($from, $to);
 
@@ -647,7 +687,7 @@ final class Planner
         $blocking    = $this->platform instanceof SQLitePlatform && self::needsRebuildOnSqlite($diff);
 
         if (! $fromIsPlanned || ! $this->platform instanceof SQLServerPlatform) {
-            $result->steps[] = new Step($phase, $name, $description, $this->platform->getAlterTableSQL($diff), $destructive, $blocking);
+            $result->steps[] = new Step($phase, $name, $description, $this->platform->getAlterTableSQL($diff), $destructive, $blocking, checks: $checks);
 
             return;
         }
@@ -678,6 +718,7 @@ final class Planner
                     $connection->executeStatement($sql);
                 }
             },
+            checks: $checks,
         );
     }
 
@@ -739,6 +780,23 @@ final class Planner
             [sprintf('-- PHP callback over rows where %s IS NULL, %d rows per batch', $column->name, $backfill->batchSize)],
             action: static fn (Connection $connection) => $runner->runCallback($connection, $callback),
         );
+    }
+
+    /**
+     * Counts what the drop would lose now; when that is not zero, the message goes to $notEmpty
+     * and planning fails (or warns, see plan()). The check runs again on apply.
+     *
+     * @param list<string> $notEmpty
+     */
+    private function emptinessCheck(EmptinessCheck $check, array &$notEmpty, string $hint = ''): EmptinessCheck
+    {
+        $count = $check->count($this->connection);
+
+        if ($count !== 0) {
+            $notEmpty[] = $check->describeFailure($count) . $hint;
+        }
+
+        return $check;
     }
 
     private function hasRows(string $table): bool

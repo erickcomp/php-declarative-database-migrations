@@ -29,6 +29,8 @@ final class Database
     private array $droppedTables = [];
     /** @var array<string, string> lower-cased name => name; dropped unless declared (DBML history) */
     private array $historicalDroppedTables = [];
+    /** @var array<string, true> lower-cased names of dropped tables that must be empty to be dropped */
+    private array $tablesRequiringEmpty = [];
     /** @var list<string> */
     private array $notices = [];
     /** @var array<string, DeclaredPatch> keyed by id */
@@ -97,26 +99,52 @@ final class Database
         return $this->splitTables[$key] = new SplitTable($name, $pattern, $template);
     }
 
-    /** Declares that tables must not exist. Idempotent. */
-    public function dropTable(string ...$names): void
+    /**
+     * Declares that tables must not exist. Idempotent.
+     *
+     * With requireEmpty: true, a table is dropped only while it has no rows: planning fails
+     * otherwise, and apply checks again right before the DROP.
+     * Example: dropTable('old_sessions', requireEmpty: true).
+     *
+     * @param string|bool ...$names table names, then optionally requireEmpty: true (named argument)
+     */
+    public function dropTable(string|bool ...$names): void
     {
+        [$names, $requireEmpty] = DropArguments::read($names, 'dropTable');
+
         foreach ($names as $name) {
             if (isset($this->tables[strtolower($name)])) {
                 throw new DefinitionException(sprintf('Table "%s" is both defined and dropped.', $name));
             }
 
             $this->droppedTables[strtolower($name)] = $name;
+
+            if ($requireEmpty) {
+                $this->tablesRequiringEmpty[strtolower($name)] = true;
+            }
         }
+    }
+
+    /** Whether the table is dropped only when it has no rows (requireEmpty: true). */
+    public function tableDropRequiresEmpty(string $name): bool
+    {
+        return isset($this->tablesRequiringEmpty[strtolower($name)]);
     }
 
     /**
      * A table that was dropped at some point, recorded as history: it is dropped when it exists,
      * unless a table with that name is declared again (then the declaration wins, with a notice).
      */
-    public function droppedTableInHistory(string ...$names): void
+    public function droppedTableInHistory(string|bool ...$names): void
     {
+        [$names, $requireEmpty] = DropArguments::read($names, 'droppedTableInHistory');
+
         foreach ($names as $name) {
             $this->historicalDroppedTables[strtolower($name)] = $name;
+
+            if ($requireEmpty) {
+                $this->tablesRequiringEmpty[strtolower($name)] = true;
+            }
         }
     }
 

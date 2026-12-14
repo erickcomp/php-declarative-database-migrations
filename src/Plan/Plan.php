@@ -66,6 +66,10 @@ final readonly class Plan
         $sql = [];
 
         foreach ($this->steps as $step) {
+            foreach ($step->checks as $check) {
+                $sql[] = sprintf('-- requireEmpty: %s must return 0', $check->sql);
+            }
+
             if ($step->action !== null) {
                 $sql[] = '-- ' . $step->description;
 
@@ -87,6 +91,10 @@ final readonly class Plan
 
             foreach ($this->steps as $i => $step) {
                 $text .= sprintf("%d. [%s] %s (%s)\n", $i + 1, $step->phase->label(), $step->description, $step->risk());
+
+                foreach ($step->checks as $check) {
+                    $text .= sprintf("   -- requireEmpty: %s must be empty, checked again on apply: %s\n", $check->what, $check->sql);
+                }
 
                 foreach ($step->sql as $j => $statement) {
                     $params = $step->params[$j] ?? [];
