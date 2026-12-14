@@ -14,7 +14,7 @@ enum Phase: int
     case PatchBeforeSchema = 5;
     /** Table and column renames. */
     case Rename = 10;
-    /** New tables, including new instances of table families. */
+    /** New tables, including new instances of split tables. */
     case Create = 20;
     /** Additive and compatible changes on existing tables. */
     case Expand = 30;

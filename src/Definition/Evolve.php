@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace ErickComp\DeclarativeDatabaseMigrations\Definition;
 
 /**
- * Which instances of a table family receive schema changes made to its template.
+ * Which instances of a split table receive schema changes made to its template.
  * Instances outside the policy are left as they are: no ALTER, no warning.
  */
 final readonly class Evolve
@@ -18,7 +18,7 @@ final readonly class Evolve
 
     /**
      * Default: only the current period and the ones after it. Past periods are treated as
-     * immutable (the usual expectation for log tables). Non-periodic families evolve nothing.
+     * immutable (the usual expectation for log tables). Non-periodic split tables evolve nothing.
      */
     public static function currentOnward(): self
     {

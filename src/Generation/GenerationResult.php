@@ -15,8 +15,8 @@ final readonly class GenerationResult
      * @param list<string>                $notices
      * @param list<string>                $differences what a plan with the generated files would still change
      * @param Database                    $database    the generated definition, as the files declare it
-     * @param array<string, FamilySuggestion> $families file name => family it declares
-     * @param list<array{list<string>, string, ?FamilySuggestion}> $groups tables, file, family: how the
+     * @param array<string, SplitTableSuggestion> $splitTables file name => split table it declares
+     * @param list<array{list<string>, string, ?SplitTableSuggestion}> $groups tables, file, splitTable: how the
      *        summary lists them when several groups share one file (DBML); empty means one group per file
      */
     public function __construct(
@@ -26,7 +26,7 @@ final readonly class GenerationResult
         public array $notices,
         public array $differences,
         public Database $database,
-        public array $families = [],
+        public array $splitTables = [],
         public array $groups = [],
     ) {
     }
@@ -77,16 +77,16 @@ final readonly class GenerationResult
 
         if ($groups === []) {
             foreach ($this->contents as $name => $tables) {
-                $groups[] = [$tables, $name, $this->families[$name] ?? null];
+                $groups[] = [$tables, $name, $this->splitTables[$name] ?? null];
             }
         }
 
-        foreach ($groups as [$tables, $name, $family]) {
+        foreach ($groups as [$tables, $name, $splitTable]) {
             $lines[] = sprintf(
                 '  %-40s -> %s%s',
                 implode(', ', $tables),
                 $displayPath(self::join($directory, $name)),
-                $family === null ? '' : sprintf('  (suggested family "%s", pattern %s)', $family->name, $family->pattern->pattern),
+                $splitTable === null ? '' : sprintf('  (suggested split table "%s", pattern %s)', $splitTable->name, $splitTable->pattern->pattern),
             );
         }
 

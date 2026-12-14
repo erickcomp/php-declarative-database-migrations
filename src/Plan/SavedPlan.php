@@ -19,7 +19,7 @@ use JsonException;
  * The file holds the steps with their SQL, a hash of the steps, and a hash of the database
  * structure the plan was made from. Before running, apply checks that the database still
  * has that structure and that planning again gives the same steps (same definition, same
- * data-dependent choices such as backfills, same family instances); if anything differs it
+ * data-dependent choices such as backfills, same split table instances); if anything differs it
  * refuses, and nothing runs.
  */
 final readonly class SavedPlan

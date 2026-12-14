@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace ErickComp\DeclarativeDatabaseMigrations\Tests\Unit;
 
-use ErickComp\DeclarativeDatabaseMigrations\Generation\FamilyDetector;
+use ErickComp\DeclarativeDatabaseMigrations\Generation\SplitTableDetector;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
-final class FamilyPatternGuessTest extends TestCase
+final class SplitTablePatternGuessTest extends TestCase
 {
     /** @return iterable<string, array{string, ?string}> */
     public static function names(): iterable
@@ -28,6 +28,6 @@ final class FamilyPatternGuessTest extends TestCase
     #[DataProvider('names')]
     public function testGuessesThePattern(string $table, ?string $pattern): void
     {
-        self::assertSame($pattern, FamilyDetector::guessPattern($table));
+        self::assertSame($pattern, SplitTableDetector::guessPattern($table));
     }
 }

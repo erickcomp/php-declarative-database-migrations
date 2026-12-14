@@ -24,7 +24,7 @@ final readonly class IdentifierNamer
     }
 
     /**
-     * Expands "{table}" in an explicit name, so family templates can name indexes per instance.
+     * Expands "{table}" in an explicit name, so split table templates can name indexes per instance.
      */
     public function explicit(string $name, string $table): string
     {

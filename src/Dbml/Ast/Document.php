@@ -21,8 +21,8 @@ final class Document
     public array $enums = [];
     /** @var list<DdmTable> */
     public array $ddmTables = [];
-    /** @var list<array{string, Settings, int, int}> family pattern, settings, line, column */
-    public array $families = [];
+    /** @var list<array{string, Settings, int, int}> split table pattern, settings, line, column */
+    public array $splitTables = [];
     /** @var list<TableNode> */
     public array $droppedTables = [];
 }

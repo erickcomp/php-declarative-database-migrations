@@ -23,8 +23,8 @@ final class Database
     /** @var array<string, Table> keyed by lower-cased name */
     private array $tables = [];
 
-    /** @var array<string, TableFamily> keyed by lower-cased family name */
-    private array $families = [];
+    /** @var array<string, SplitTable> keyed by lower-cased split table name */
+    private array $splitTables = [];
     /** @var array<string, string> lower-cased name => name */
     private array $droppedTables = [];
     /** @var array<string, string> lower-cased name => name; dropped unless declared (DBML history) */
@@ -79,22 +79,22 @@ final class Database
     }
 
     /**
-     * A family of tables sharing one structure, such as log_{year}.
+     * Tables that share one structure and a name pattern, such as log_{year} (manual partitioning).
      *
      * @param Closure(Table): void $definition
      */
-    public function family(string $name, string $pattern, Closure $definition): TableFamily
+    public function splitTable(string $name, string $pattern, Closure $definition): SplitTable
     {
         $key = strtolower($name);
 
-        if (isset($this->families[$key])) {
-            throw new DefinitionException(sprintf('Family "%s" is defined twice.', $name));
+        if (isset($this->splitTables[$key])) {
+            throw new DefinitionException(sprintf('Split table "%s" is defined twice.', $name));
         }
 
         $template = new Table($name, $this->nullableByDefault);
         $definition($template);
 
-        return $this->families[$key] = new TableFamily($name, $pattern, $template);
+        return $this->splitTables[$key] = new SplitTable($name, $pattern, $template);
     }
 
     /** Declares that tables must not exist. Idempotent. */
@@ -132,7 +132,7 @@ final class Database
         $notices = $this->notices;
 
         foreach ($this->historicalDroppedTables as $key => $name) {
-            if (isset($this->tables[$key]) || $this->familyOf($name) !== null) {
+            if (isset($this->tables[$key]) || $this->splitTableOf($name) !== null) {
                 $notices[] = sprintf('Table %s is recorded as dropped but is declared again; the declaration wins.', $name);
             }
         }
@@ -189,10 +189,10 @@ final class Database
         return $this->tables[strtolower($name)] ?? null;
     }
 
-    /** @return list<TableFamily> */
-    public function families(): array
+    /** @return list<SplitTable> */
+    public function splitTables(): array
     {
-        return array_values($this->families);
+        return array_values($this->splitTables);
     }
 
     /** @return list<string> */
@@ -201,7 +201,7 @@ final class Database
         $dropped = $this->droppedTables;
 
         foreach ($this->historicalDroppedTables as $key => $name) {
-            if (! isset($this->tables[$key]) && $this->familyOf($name) === null) {
+            if (! isset($this->tables[$key]) && $this->splitTableOf($name) === null) {
                 $dropped[$key] ??= $name;
             }
         }
@@ -209,11 +209,11 @@ final class Database
         return array_values($dropped);
     }
 
-    public function familyOf(string $tableName): ?TableFamily
+    public function splitTableOf(string $tableName): ?SplitTable
     {
-        foreach ($this->families as $family) {
-            if ($family->pattern->keyOf($tableName) !== null) {
-                return $family;
+        foreach ($this->splitTables as $splitTable) {
+            if ($splitTable->pattern->keyOf($tableName) !== null) {
+                return $splitTable;
             }
         }
 
@@ -225,17 +225,17 @@ final class Database
         foreach ($this->tables as $table) {
             $table->validate();
 
-            if ($this->familyOf($table->name) !== null) {
+            if ($this->splitTableOf($table->name) !== null) {
                 throw new DefinitionException(sprintf(
-                    'Table "%s" matches the pattern of family "%s"; declare it in only one place.',
+                    'Table "%s" matches the pattern of split table "%s"; declare it in only one place.',
                     $table->name,
-                    $this->familyOf($table->name)?->name,
+                    $this->splitTableOf($table->name)?->name,
                 ));
             }
         }
 
-        foreach ($this->families as $family) {
-            $family->template->validate();
+        foreach ($this->splitTables as $splitTable) {
+            $splitTable->template->validate();
         }
     }
 }

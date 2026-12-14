@@ -8,11 +8,11 @@ use ErickComp\DeclarativeDatabaseMigrations\Definition\Column;
 use ErickComp\DeclarativeDatabaseMigrations\Definition\Database;
 use ErickComp\DeclarativeDatabaseMigrations\Definition\IndexKind;
 use ErickComp\DeclarativeDatabaseMigrations\Definition\Table;
-use ErickComp\DeclarativeDatabaseMigrations\Definition\TableFamily;
+use ErickComp\DeclarativeDatabaseMigrations\Definition\SplitTable;
 
 /**
  * Writes a {@see Database} as one DBML file: the diagram first, then an @ddm block with what
- * DBML cannot say (families, platform options, charset and collation, fulltext indexes).
+ * DBML cannot say (split tables, platform options, charset and collation, fulltext indexes).
  */
 final class DbmlWriter
 {
@@ -41,11 +41,11 @@ final class DbmlWriter
             $tables[] = $this->table($table, $table->name);
         }
 
-        $families = [];
+        $splitTables = [];
 
-        foreach ($database->families() as $family) {
-            $tables[]   = $this->table($family->template, $family->pattern->pattern);
-            $families[] = $this->family($family);
+        foreach ($database->splitTables() as $splitTable) {
+            $tables[]   = $this->table($splitTable->template, $splitTable->pattern->pattern);
+            $splitTables[] = $this->splitTable($splitTable);
         }
 
         $out = '';
@@ -68,7 +68,7 @@ final class DbmlWriter
             $out .= "\n" . implode("\n", $this->refs) . "\n";
         }
 
-        $ddm = [...$this->extras, ...$families];
+        $ddm = [...$this->extras, ...$splitTables];
 
         if ($ddm !== []) {
             $out .= "\n/* @ddm\n" . implode("\n\n", $ddm) . "\n*/\n";
@@ -287,25 +287,25 @@ final class DbmlWriter
         return $name;
     }
 
-    private function family(TableFamily $family): string
+    private function splitTable(SplitTable $splitTable): string
     {
-        $pattern  = $family->pattern->pattern;
+        $pattern  = $splitTable->pattern->pattern;
         $settings = [];
         $derived  = trim((string) preg_replace('/\{[^}]*\}.*$/', '', $pattern), '_') ?: $pattern;
 
-        if ($family->name !== $derived) {
-            $settings[] = 'name: ' . self::string($family->name);
+        if ($splitTable->name !== $derived) {
+            $settings[] = 'name: ' . self::string($splitTable->name);
         }
 
-        if ($family->ensureAhead > 0 || $family->pattern->period !== \ErickComp\DeclarativeDatabaseMigrations\Definition\Period::None) {
-            $settings[] = 'ensure_ahead: ' . $family->ensureAhead;
+        if ($splitTable->ensureAhead > 0 || $splitTable->pattern->period !== \ErickComp\DeclarativeDatabaseMigrations\Definition\Period::None) {
+            $settings[] = 'ensure_ahead: ' . $splitTable->ensureAhead;
         }
 
-        if ($family->frozenKeys() !== []) {
-            $settings[] = 'freeze: ' . self::string(implode(', ', $family->frozenKeys()));
+        if ($splitTable->frozenKeys() !== []) {
+            $settings[] = 'freeze: ' . self::string(implode(', ', $splitTable->frozenKeys()));
         }
 
-        return 'Family ' . self::name($pattern) . ($settings === [] ? '' : ' [' . implode(', ', $settings) . ']');
+        return 'SplitTable ' . self::name($pattern) . ($settings === [] ? '' : ' [' . implode(', ', $settings) . ']');
     }
 
     private static function name(string $name): string

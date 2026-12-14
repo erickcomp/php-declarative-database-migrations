@@ -16,7 +16,7 @@ final readonly class Plan
     /**
      * @param list<Step>   $steps
      * @param list<string> $warnings things that probably need attention (undeclared objects)
-     * @param list<string> $notices    informational (family instances left as they are)
+     * @param list<string> $notices    informational (split table instances left as they are)
      * @param string|null  $schemaHash {@see SchemaFingerprint} of the database the plan was made from
      * @param list<string> $skipped    destructive steps left out on purpose ({@see SkipDestructive}); still pending
      */

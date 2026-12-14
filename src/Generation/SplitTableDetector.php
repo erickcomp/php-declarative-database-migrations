@@ -11,14 +11,14 @@ use ErickComp\DeclarativeDatabaseMigrations\Definition\NamePattern;
 use ErickComp\DeclarativeDatabaseMigrations\Definition\Period;
 
 /**
- * Finds tables that look like instances of one family: same name except for a number
+ * Finds tables that look like instances of one splitTable: same name except for a number
  * (log_2025, log_2026; events_202611; shard_1, shard_2) and a similar structure.
  *
  * The newest instance gives the template, since by default only the current period and the
  * following ones evolve. Instances that differ from it are frozen, so the plan leaves them
  * alone and does not report them.
  */
-final readonly class FamilyDetector
+final readonly class SplitTableDetector
 {
     /** Share of column names (of both tables together) that two instances must have in common. */
     private const float MIN_SIMILARITY = 0.5;
@@ -34,9 +34,9 @@ final readonly class FamilyDetector
 
     /**
      * @param list<DbalTable> $tables
-     * @param list<string>    $patterns patterns to use instead of guessing (--family)
+     * @param list<string>    $patterns patterns to use instead of guessing (--split-table)
      *
-     * @return array{list<FamilySuggestion>, list<string>} families and notices
+     * @return array{list<SplitTableSuggestion>, list<string>} split tables and notices
      */
     public function detect(array $tables, DateTimeImmutable $now, array $patterns = [], bool $guess = true): array
     {
@@ -75,7 +75,7 @@ final readonly class FamilyDetector
             }
         }
 
-        $families = [];
+        $splitTables = [];
         $notices  = [];
         $names    = [];
 
@@ -87,16 +87,16 @@ final readonly class FamilyDetector
             $suggestion = $this->suggest(new NamePattern($pattern), $members, $forced, $now, $names, $notices);
 
             if ($suggestion !== null) {
-                $families[]                           = $suggestion;
+                $splitTables[]                           = $suggestion;
                 $names[strtolower($suggestion->name)] = true;
             }
         }
 
-        return [$families, $notices];
+        return [$splitTables, $notices];
     }
 
     /**
-     * The pattern a table name would have in a family, or null when it has no number.
+     * The pattern a table name would have in a split table, or null when it has no number.
      */
     public static function guessPattern(string $name): ?string
     {
@@ -135,7 +135,7 @@ final readonly class FamilyDetector
      * @param array<string, true>       $takenNames
      * @param list<string>              $notices
      */
-    private function suggest(NamePattern $pattern, array $members, bool $forced, DateTimeImmutable $now, array $takenNames, array &$notices): ?FamilySuggestion
+    private function suggest(NamePattern $pattern, array $members, bool $forced, DateTimeImmutable $now, array $takenNames, array &$notices): ?SplitTableSuggestion
     {
         $byKey = [];
 
@@ -187,7 +187,7 @@ final readonly class FamilyDetector
 
         if (! $forced && count($tables) < 2) {
             $notices[] = sprintf(
-                '%s match the name pattern %s but their structures are too different for a family; written as separate tables.',
+                '%s match the name pattern %s but their structures are too different for a split table; written as separate tables.',
                 implode(', ', array_map(static fn (DbalTable $t): string => Names::table($t), array_values($byKey))),
                 $pattern->pattern,
             );
@@ -216,8 +216,8 @@ final readonly class FamilyDetector
             if (! $exists($pattern->keyForDate($now))) {
                 $nextTable = $pattern->nameFor($pattern->keyForDate($now));
                 $notices[] = sprintf(
-                    'Family "%s" has no table for the current period (%s): ensureAhead(0) keeps the plan empty; ensureAhead(1) creates it on the next apply.',
-                    self::familyName($pattern, $takenNames),
+                    'Split table "%s" has no table for the current period (%s): ensureAhead(0) keeps the plan empty; ensureAhead(1) creates it on the next apply.',
+                    self::splitTableName($pattern, $takenNames),
                     $nextTable,
                 );
             } else {
@@ -240,8 +240,8 @@ final readonly class FamilyDetector
             $notices[] = sprintf('%s differs from the template (%s). Frozen in the definition.', $pattern->nameFor((string) $key), $why);
         }
 
-        return new FamilySuggestion(
-            self::familyName($pattern, $takenNames),
+        return new SplitTableSuggestion(
+            self::splitTableName($pattern, $takenNames),
             $pattern,
             Names::table($templateTable),
             $template,
@@ -258,10 +258,10 @@ final readonly class FamilyDetector
     }
 
     /** @param array<string, true> $taken */
-    private static function familyName(NamePattern $pattern, array $taken): string
+    private static function splitTableName(NamePattern $pattern, array $taken): string
     {
         $base = trim((string) preg_replace(['/\{[^}]*\}/', '/_+/'], ['', '_'], $pattern->pattern), '_');
-        $base = $base === '' ? 'family' : $base;
+        $base = $base === '' ? 'split_table' : $base;
         $name = $base;
 
         for ($i = 2; isset($taken[strtolower($name)]); $i++) {
