@@ -9,6 +9,8 @@ use ErickComp\DeclarativeDatabaseMigrations\Config\Config;
 use ErickComp\DeclarativeDatabaseMigrations\Dbml\DbmlLoader;
 use ErickComp\DeclarativeDatabaseMigrations\Definition\Database;
 use ErickComp\DeclarativeDatabaseMigrations\Definition\DefinitionException;
+use ErickComp\DeclarativeDatabaseMigrations\Patch\DataPatch;
+use ErickComp\DeclarativeDatabaseMigrations\Patch\DataPatchLoader;
 use FilesystemIterator;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
@@ -16,24 +18,29 @@ use RecursiveIteratorIterator;
 /**
  * Loads definition files: PHP files that return a closure receiving the {@see Database}, and
  * DBML files (see {@see DbmlLoader}). Directories are read recursively, files in path order,
- * so that a module can extend() a table defined in a file loaded before it.
+ * so that a module can extend() a table defined in a file loaded before it. Data patch files
+ * (see {@see DataPatchLoader}) are loaded from their own paths into the same {@see Database}.
  */
 final class DefinitionLoader
 {
     /**
      * @param bool $dbmlExplicitNullability every DBML column must say "null" or "not null"
      * @param bool $nullableByDefault       PHP definitions: columns accept NULL unless they say notNull()
+     * @param list<string> $patchPaths      directories (or files) with data patch files
+     * @param (Closure(class-string<DataPatch>): DataPatch)|null $patchResolver
      */
     public function __construct(
         private readonly bool $dbmlExplicitNullability = false,
         private readonly bool $nullableByDefault = true,
+        private readonly array $patchPaths = [],
+        private readonly ?Closure $patchResolver = null,
     ) {
     }
 
-    /** With the DBML options of the configuration. */
+    /** With the options of the configuration (DBML, nullability, data patches). */
     public static function for(Config $config): self
     {
-        return new self($config->dbmlExplicitNullability, $config->nullableByDefault);
+        return new self($config->dbmlExplicitNullability, $config->nullableByDefault, $config->patchPaths, $config->patchResolver);
     }
 
     /** @param list<string> $paths */
@@ -61,6 +68,8 @@ final class DefinitionLoader
                 $definition($database);
             }
         }
+
+        (new DataPatchLoader($this->patchResolver))->loadInto($database, $this->patchPaths);
 
         $database->validate();
 

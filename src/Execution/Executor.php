@@ -25,8 +25,9 @@ final readonly class Executor
     /**
      * @param (Closure(Step): void)|null      $onStep    called before each step
      * @param (Closure(Step, int): void)|null $afterStep called after each step, with the number of steps done so far
+     * @param int|null                        $runId     the apply in the state table, given to data operations
      */
-    public function apply(Plan $plan, bool $allowDestructive = false, ?Closure $onStep = null, ?Closure $afterStep = null): void
+    public function apply(Plan $plan, bool $allowDestructive = false, ?Closure $onStep = null, ?Closure $afterStep = null, ?int $runId = null): void
     {
         if ($plan->isEmpty()) {
             return;
@@ -34,13 +35,13 @@ final readonly class Executor
 
         self::assertAllowed($plan, $allowDestructive);
 
-        $run = function () use ($plan, $onStep, $afterStep): void {
+        $run = function () use ($plan, $onStep, $afterStep, $runId): void {
             foreach ($plan->steps as $i => $step) {
                 if ($onStep !== null) {
                     $onStep($step);
                 }
 
-                $this->runStep($step);
+                $this->runStep($step, $runId);
 
                 if ($afterStep !== null) {
                     $afterStep($step, $i + 1);
@@ -79,10 +80,10 @@ final readonly class Executor
         return ! $this->connection->getDatabasePlatform() instanceof AbstractMySQLPlatform;
     }
 
-    private function runStep(Step $step): void
+    private function runStep(Step $step, ?int $runId): void
     {
         if ($step->action !== null) {
-            ($step->action)($this->connection);
+            ($step->action)($this->connection, $runId);
 
             return;
         }

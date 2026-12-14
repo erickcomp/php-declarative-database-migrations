@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace ErickComp\DeclarativeDatabaseMigrations\Config;
 
+use Closure;
 use ErickComp\DeclarativeDatabaseMigrations\Definition\DefinitionException;
+use ErickComp\DeclarativeDatabaseMigrations\Patch\DataPatch;
 
 final readonly class Config
 {
     public const string DEFAULT_STATE_TABLE = 'ddm_schema_state';
+    public const string DEFAULT_PATCHES_TABLE = 'ddm_data_patches';
     public const int DEFAULT_LOCK_TIMEOUT   = 60;
 
     public NameMatcher $ignore;
@@ -16,6 +19,9 @@ final readonly class Config
     /**
      * @param list<string> $paths  directories (or files) holding definition files
      * @param list<string> $ignore table names or "table.column" names, as exact names, globs or /regex/
+     * @param list<string> $patchPaths directories (or files) holding data patch files
+     * @param (Closure(class-string<DataPatch>): DataPatch)|null $patchResolver builds a patch from the class
+     *                                                                        name a patch file returns
      */
     public function __construct(
         public array $paths = [],
@@ -35,8 +41,11 @@ final readonly class Config
          * follow DBML's rule.
          */
         public bool $nullableByDefault = true,
+        public array $patchPaths = [],
+        public string $patchesTable = self::DEFAULT_PATCHES_TABLE,
+        public ?Closure $patchResolver = null,
     ) {
-        $this->ignore = new NameMatcher([...$ignore, $stateTable]);
+        $this->ignore = new NameMatcher([...$ignore, $stateTable, $patchesTable]);
     }
 
     /**
@@ -44,7 +53,9 @@ final readonly class Config
      *
      *     ['paths' => [...], 'ignore' => [...], 'undeclared' => ['tables' => 'report', ...],
      *      'state_table' => 'ddm_schema_state', 'lock_timeout' => 60,
-     *      'php' => ['nullable_by_default' => true], 'dbml' => ['explicit_nullability' => false]]
+     *      'php' => ['nullable_by_default' => true], 'dbml' => ['explicit_nullability' => false],
+     *      'patches' => ['database/patches'], 'patches_table' => 'ddm_data_patches',
+     *      'patch_resolver' => fn (string $class): DataPatch => ...]
      *
      * @param array<string, mixed> $config
      */
@@ -94,6 +105,9 @@ final readonly class Config
             lockTimeout: (int) ($config['lock_timeout'] ?? self::DEFAULT_LOCK_TIMEOUT),
             dbmlExplicitNullability: (bool) ($dbml['explicit_nullability'] ?? false),
             nullableByDefault: (bool) ($php['nullable_by_default'] ?? true),
+            patchPaths: array_values((array) ($config['patches'] ?? [])),
+            patchesTable: (string) ($config['patches_table'] ?? self::DEFAULT_PATCHES_TABLE),
+            patchResolver: ($config['patch_resolver'] ?? null) instanceof Closure ? $config['patch_resolver'] : null,
         );
     }
 }

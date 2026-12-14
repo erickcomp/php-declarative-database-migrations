@@ -9,6 +9,10 @@ use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use ErickComp\DeclarativeDatabaseMigrations\Config\Config;
 use ErickComp\DeclarativeDatabaseMigrations\Definition\Database;
+use ErickComp\DeclarativeDatabaseMigrations\Definition\DefinitionException;
+use ErickComp\DeclarativeDatabaseMigrations\Patch\AppliedPatch;
+use ErickComp\DeclarativeDatabaseMigrations\Patch\DataPatchTable;
+use ErickComp\DeclarativeDatabaseMigrations\Patch\PatchStatus;
 use ErickComp\DeclarativeDatabaseMigrations\Plan\Plan;
 use ErickComp\DeclarativeDatabaseMigrations\Plan\Planner;
 use ErickComp\DeclarativeDatabaseMigrations\Plan\SavedPlan;
@@ -45,6 +49,85 @@ final class Migrator
     public function state(): StateTable
     {
         return $this->state;
+    }
+
+    public function patches(): DataPatchTable
+    {
+        return new DataPatchTable($this->connection, $this->config->patchesTable);
+    }
+
+    /**
+     * Every declared data patch with its status, then those recorded as applied that no file
+     * declares anymore.
+     *
+     * @return list<PatchStatus>
+     */
+    public function patchStatus(Database $database): array
+    {
+        $applied = $this->patches()->applied();
+        $status  = [];
+
+        $declared = $database->dataPatches();
+        ksort($declared, SORT_STRING);
+
+        foreach ($declared as $id => $patch) {
+            $done     = $applied[$id] ?? null;
+            $status[] = new PatchStatus(
+                $id,
+                match (true) {
+                    $done === null                             => PatchStatus::PENDING,
+                    $done->hash !== $patch->hash               => PatchStatus::CHANGED,
+                    $done->how === AppliedPatch::HOW_MARKED    => PatchStatus::MARKED,
+                    default                                    => PatchStatus::APPLIED,
+                },
+                $patch->patch->phase(),
+                $done,
+            );
+        }
+
+        foreach ($applied as $id => $done) {
+            if (! isset($declared[$id])) {
+                $status[] = new PatchStatus($id, PatchStatus::NO_FILE, null, $done);
+            }
+        }
+
+        return $status;
+    }
+
+    /**
+     * Records data patches as applied without running them, for changes already made by hand.
+     * Patches already recorded are left as they are.
+     *
+     * @param list<string> $ids
+     *
+     * @return list<string> the ids recorded now
+     */
+    public function markPatchesApplied(Database $database, array $ids): array
+    {
+        $declared = $database->dataPatches();
+
+        foreach ($ids as $id) {
+            if (! isset($declared[$id])) {
+                throw new DefinitionException(sprintf('Data patch %s is not declared in the patch paths; nothing was marked.', $id));
+            }
+        }
+
+        return $this->lock->synchronized(function () use ($ids, $declared): array {
+            $table   = $this->patches();
+            $applied = $table->applied();
+            $marked  = [];
+
+            foreach (array_unique($ids) as $id) {
+                if (isset($applied[$id])) {
+                    continue;
+                }
+
+                $table->record($id, $declared[$id]->hash, AppliedPatch::HOW_MARKED);
+                $marked[] = $id;
+            }
+
+            return $marked;
+        }, $this->config->lockTimeout);
     }
 
     public function plan(Database $database, ?DateTimeImmutable $now = null, ?SkipDestructive $skip = null): Plan
@@ -167,6 +250,7 @@ final class Migrator
                         $this->state->progress($runId, $stepsDone);
                     }
                 },
+                $runId,
             );
         } catch (Throwable $e) {
             $this->state->fail(

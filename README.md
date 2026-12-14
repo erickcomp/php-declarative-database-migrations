@@ -16,6 +16,8 @@ tested on MySQL, MariaDB, PostgreSQL, SQLite and SQL Server.
   ahead of time, never dropped, past periods left untouched by default.
 - **NOT NULL columns on tables with data** get their values through `backfill()`, or the plan
   refuses to run.
+- **Data patches** for what a schema cannot say (splitting a column, moving rows): PHP classes
+  that run once per database, inside the same apply as the schema changes.
 - **DBML as the source of truth.** `.dbml` files are read as definitions, with renames, drops,
   backfills and families in `/* @ddm */` comments, so the file stays plain DBML.
 - Framework agnostic, with a [Laravel bridge](https://github.com/erickcomp/laravel-declarative-database-migrations).
@@ -198,6 +200,8 @@ return [
     'lock_timeout' => 60,                      // seconds an apply waits for another one
     'php'          => ['nullable_by_default' => true],     // false: Laravel's rule, NOT NULL unless nullable()
     'dbml'         => ['explicit_nullability' => false],  // true: every DBML column says null or not null
+    'patches'      => ['database/patches'],    // default: database/patches when it exists
+    'patches_table' => 'ddm_data_patches',     // default; always ignored by the planner
 ];
 ```
 
@@ -212,6 +216,8 @@ vendor/bin/ddm apply --allow-destructive --skip-destructive=orders,users.legacy_
 vendor/bin/ddm apply --skip-destructive-all  # run everything else; destructive steps stay pending
 vendor/bin/ddm apply plan.json             # run a saved plan, only if it is still valid
 vendor/bin/ddm history                     # latest applies, from the state table
+vendor/bin/ddm patches                     # data patches: pending, applied, marked, changed
+vendor/bin/ddm patches:mark-applied 2026_12_11_split_full_name   # record without running
 vendor/bin/ddm schema-from-db              # write definition files from the existing database
 vendor/bin/ddm schema-from-db --format=dbml --out database/schema/app.dbml
 ```
@@ -286,6 +292,73 @@ return static function (Database $s): void {
 - `--format=dbml` writes one DBML file instead (`schema.dbml`, or the `.dbml` file named by
   `--out`), with families and platform options in a `@ddm` block. See [DBML definitions](docs/dbml.md).
 
+## Data patches
+
+For changes the declarative schema cannot express, such as splitting a column in two, moving
+rows between tables or removing duplicates before a unique index, write a data patch: a PHP
+file in `database/patches` (or the `patches` paths) that returns a `DataPatch`. The file name,
+without `.php`, is the id of the patch and must be unique.
+
+```php
+// database/patches/2026_12_11_split_full_name.php
+use Doctrine\DBAL\Connection;
+use ErickComp\DeclarativeDatabaseMigrations\Patch\{DataPatch, PatchPhase};
+
+return new class extends DataPatch {
+    public function phase(): PatchPhase { return PatchPhase::BeforeDrops; }   // the default
+    public function dependencies(): array { return ['2026_12_01_fix_emails']; }
+
+    public function apply(Connection $db): void
+    {
+        foreach ($db->fetchAllAssociative('SELECT id, full_name FROM users WHERE first_name IS NULL') as $row) {
+            [$first, $last] = explode(' ', $row['full_name'], 2) + [1 => ''];
+            $db->update('users', ['first_name' => $first, 'last_name' => $last], ['id' => $row['id']]);
+        }
+    }
+};
+```
+
+```php
+// database/schema/users.php, in the same deploy
+$t->string('first_name', 60);
+$t->string('last_name', 60);
+$t->dropColumn('full_name');
+```
+
+A pending patch is a step of the plan and runs inside `apply`, at the moment its phase says:
+
+| Phase | Runs |
+| --- | --- |
+| `BeforeSchema` | before any schema change (e.g. remove duplicates before a unique index is created) |
+| `BeforeDrops` (default) | once new tables and columns exist and backfills ran, before columns and tables are dropped |
+| `AfterSchema` | after every schema change |
+
+```
+6. [patch before drops] data patch 2026_12_11_split_full_name (after 2026_12_01_fix_emails) (safe)
+   -- data patch 2026_12_11_split_full_name, sha256 5f1c...
+7. [contract] drop column users.full_name (destructive)
+```
+
+- Inside a phase, a patch runs after the pending patches it depends on, then in id order. A
+  dependency must be applied already or run in the same phase or an earlier one; an unknown
+  dependency or a cycle stops the plan.
+- Each patch that runs is recorded in `ddm_data_patches` (id, sha256 of the file, when, how long,
+  which apply) in the same transaction as its changes, and never runs again. A patch file that
+  changes after it ran is reported as a notice and does not run again: to run a new version,
+  give it a new file name. Deleting the file of an applied patch changes nothing.
+- On PostgreSQL, SQLite and SQL Server the patches run in the transaction of the whole plan. On
+  MySQL and MariaDB each patch runs in its own transaction; when one fails, the steps before it
+  stay and the next apply continues from there. Patches change data only: DDL inside a patch
+  would commit the transaction on MySQL and MariaDB, and the schema belongs to the definitions.
+- Pending patches count as changes for `plan --exit-code`. A saved plan holds the hash of each
+  patch file, so `apply plan.json` refuses to run a patch that changed after the review.
+- `ddm patches` lists every patch and its status; `ddm patches:mark-applied <id>...` records
+  patches as applied without running them, for changes already made by hand.
+- A patch file may also return a class name (`return SplitFullName::class;`). The class is built
+  with `new`, or with the `patch_resolver` closure of the configuration; the Laravel bridge
+  resolves it from the container, so its constructor can receive dependencies.
+- Data patches are PHP only; DBML files do not declare them.
+
 ## Saved plans
 
 `plan --out plan.json` writes the plan to a file: every step with its SQL, a hash of the steps,
@@ -355,6 +428,11 @@ $migrator->applySaved(SavedPlan::read('plan.json'), $database);
 
 $migrator->state()->history();                         // list<StateRecord>, newest first
 
+// Data patches: loaded from $config->patchPaths by DefinitionLoader, or registered in code
+$database->dataPatch('2026_12_11_split_full_name', new SplitFullName());
+$migrator->patchStatus($database);                     // list<PatchStatus>
+$migrator->markPatchesApplied($database, ['2026_12_11_split_full_name']);
+
 // Definition files that describe the database (tables already in $database are left out)
 $result = (new DefinitionGenerator($connection, $config))->generate($database);
 
@@ -367,8 +445,9 @@ foreach ($result->files as $name => $code) {
 
 ## How apply runs
 
-Steps run in phases: renames, new tables, additive changes, backfills, finalization
-(NOT NULL, temporary defaults removed), column drops, table drops. On PostgreSQL, SQLite and
+Steps run in phases: data patches before the schema, renames, new tables, additive changes,
+backfills, finalization (NOT NULL, temporary defaults removed), data patches before drops,
+column drops, table drops, data patches after the schema. On PostgreSQL, SQLite and
 SQL Server the whole plan runs in one transaction. MySQL and MariaDB commit every DDL statement,
 so steps run one by one; backfills only touch rows that are still NULL, and planning again after
 a failure continues from where the database stands. See [State table and apply lock](#state-table-and-apply-lock).
@@ -389,7 +468,6 @@ The main property every integration test checks: right after `apply`, a new plan
 
 ## Roadmap
 
-- Data patches (one-off PHP classes run once)
 - Views, check constraints
 
 ## License

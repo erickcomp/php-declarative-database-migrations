@@ -16,8 +16,9 @@ final readonly class Step
      * @param list<string>                     $sql     statements run in order (shown in the plan)
      * @param list<list<mixed>>                $params  positional parameters, one list per statement
      * @param list<list<string>>               $types   DBAL type names of the parameters
-     * @param (Closure(Connection): void)|null $action  data operation run instead of $sql (batched backfills);
-     *                                                  $sql then only describes it
+     * @param (Closure(Connection, ?int): void)|null $action data operation run instead of $sql (batched backfills,
+     *                                                       data patches), given the connection and the id of the
+     *                                                       apply in the state table; $sql then only describes it
      */
     public function __construct(
         public Phase $phase,
