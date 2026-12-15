@@ -42,7 +42,20 @@ final readonly class ConfigFile
             throw new DefinitionException(sprintf('Configuration file %s must return an array.', $path));
         }
 
-        $connection = $values['connection'] ?? throw new DefinitionException(sprintf('Configuration file %s has no "connection".', $path));
+        /** @var array<string, mixed> $values */
+        return self::fromArray($values, dirname((string) realpath($path)), sprintf('Configuration file %s', $path));
+    }
+
+    /**
+     * Builds the configuration from the values of a ddm.php file, for adapters that read their
+     * settings elsewhere. Relative paths are relative to $baseDir; $source names where the values
+     * came from, in error messages.
+     *
+     * @param array<string, mixed> $values
+     */
+    public static function fromArray(array $values, string $baseDir, string $source = 'The configuration'): self
+    {
+        $connection = $values['connection'] ?? throw new DefinitionException(sprintf('%s has no "connection".', $source));
 
         $factory = match (true) {
             $connection instanceof Closure => $connection,
@@ -52,7 +65,6 @@ final readonly class ConfigFile
             default => throw new DefinitionException('"connection" must be DBAL parameters, a URL, a Connection or a closure.'),
         };
 
-        $baseDir  = dirname((string) realpath($path));
         $absolute = static fn (string $p): string => str_starts_with($p, '/') || preg_match('/^[A-Za-z]:[\\\\\/]/', $p) === 1 ? $p : $baseDir . '/' . $p;
 
         $values['paths'] = array_map($absolute, array_values((array) ($values['paths'] ?? ['database/schema'])));

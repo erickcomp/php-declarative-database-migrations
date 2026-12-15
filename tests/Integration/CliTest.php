@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace ErickComp\DeclarativeDatabaseMigrations\Tests\Integration;
 
 use ErickComp\DeclarativeDatabaseMigrations\Console\ApplyCommand;
+use ErickComp\DeclarativeDatabaseMigrations\Console\ConfigFile;
 use ErickComp\DeclarativeDatabaseMigrations\Console\HistoryCommand;
 use ErickComp\DeclarativeDatabaseMigrations\Console\PatchesCommand;
 use ErickComp\DeclarativeDatabaseMigrations\Console\PatchesMarkAppliedCommand;
@@ -14,8 +15,10 @@ use ErickComp\DeclarativeDatabaseMigrations\Console\SplitTablesCreateCommand;
 use ErickComp\DeclarativeDatabaseMigrations\Console\SplitTablesDropCommand;
 use ErickComp\DeclarativeDatabaseMigrations\Console\SplitTablesListCommand;
 use ErickComp\DeclarativeDatabaseMigrations\Dbml\DbmlException;
+use ErickComp\DeclarativeDatabaseMigrations\Definition\DefinitionException;
 use ErickComp\DeclarativeDatabaseMigrations\Execution\StalePlan;
 use Symfony\Component\Console\Application;
+use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Tester\CommandTester;
 
 final class CliTest extends IntegrationTestCase
@@ -86,6 +89,43 @@ final class CliTest extends IntegrationTestCase
         $tester->execute(['--config' => $this->dir . '/ddm.php', ...$input], ['interactive' => false]);
 
         return $tester;
+    }
+
+    public function testCommandsWithAnInjectedConfigLoader(): void
+    {
+        $loads  = 0;
+        $loader = function (InputInterface $input) use (&$loads): ConfigFile {
+            $loads++;
+
+            return ConfigFile::fromArray(['connection' => $this->connection, 'paths' => ['schema']], $this->dir, 'Test');
+        };
+
+        $application = new Application();
+        $application->addCommands([new PlanCommand($loader, 'my-ddm'), new ApplyCommand($loader, 'my-ddm')]);
+        $application->setAutoExit(false);
+
+        $plan = new CommandTester($application->find('plan'));
+        self::assertFalse($application->find('plan')->getDefinition()->hasOption('config'));
+
+        $file = $this->dir . '/plan.json';
+        $plan->execute(['--out' => $file], ['interactive' => false, 'capture_stderr_separately' => true]);
+        self::assertSame(0, $plan->getStatusCode());
+        self::assertStringContainsString('create table tags', $plan->getDisplay());
+        self::assertStringContainsString('my-ddm apply ' . $file, $plan->getErrorOutput());
+
+        $apply = new CommandTester($application->find('apply'));
+        $apply->execute(['--force' => true], ['interactive' => false]);
+        self::assertSame(0, $apply->getStatusCode(), $apply->getDisplay());
+        self::assertContains('tags', $this->tableNames());
+        self::assertSame(2, $loads);
+    }
+
+    public function testConfigFromArrayWithoutConnection(): void
+    {
+        $this->expectException(DefinitionException::class);
+        $this->expectExceptionMessage('Adapter config has no "connection".');
+
+        ConfigFile::fromArray(['paths' => ['schema']], $this->dir, 'Adapter config');
     }
 
     public function testPlanOutThenApplyTheFile(): void

@@ -16,18 +16,18 @@ use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 
 #[AsCommand(name: 'split-tables:list', description: 'List the tables of each split table: current, missing, frozen, differing from the template')]
-final class SplitTablesListCommand extends Command
+final class SplitTablesListCommand extends ConfigurableCommand
 {
     protected function configure(): void
     {
         $this
             ->addArgument('split-tables', InputArgument::IS_ARRAY | InputArgument::OPTIONAL, 'Split tables, by name or pattern (default: all)')
-            ->addOption('config', 'c', InputOption::VALUE_REQUIRED, 'Configuration file', 'ddm.php');
+            ->addConfigOption();
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        $file     = ConfigFile::load((string) $input->getOption('config'));
+        $file     = $this->configFile($input);
         $database = DefinitionLoader::for($file->config)->load($file->config->paths);
         $names    = array_values(array_map(strval(...), (array) $input->getArgument('split-tables')));
         $status   = (new Migrator($file->connection(), $file->config))->splitTableStatus($database, $names);

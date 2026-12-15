@@ -20,13 +20,13 @@ use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Question\ConfirmationQuestion;
 
 #[AsCommand(name: 'apply', description: 'Bring the database to the declared schema, or run a plan saved with "plan --out"')]
-final class ApplyCommand extends Command
+final class ApplyCommand extends ConfigurableCommand
 {
     protected function configure(): void
     {
         $this
             ->addArgument('plan', InputArgument::OPTIONAL, 'A plan file saved with "plan --out"; it runs only if planning now gives the same plan')
-            ->addOption('config', 'c', InputOption::VALUE_REQUIRED, 'Configuration file', 'ddm.php')
+            ->addConfigOption()
             ->addOption('allow-destructive', null, InputOption::VALUE_NONE, 'Allow steps that drop columns or tables, or narrow types')
             ->addOption('skip-destructive', null, InputOption::VALUE_REQUIRED, 'Leave these destructive steps pending: comma-separated tables or table.column')
             ->addOption('skip-destructive-all', null, InputOption::VALUE_NONE, 'Leave every destructive step pending')
@@ -35,7 +35,7 @@ final class ApplyCommand extends Command
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        $file     = ConfigFile::load((string) $input->getOption('config'));
+        $file     = $this->configFile($input);
         $planFile = $input->getArgument('plan');
         $saved    = is_string($planFile) && $planFile !== '' ? SavedPlan::read($planFile) : null;
         $loader   = DefinitionLoader::for($file->config);

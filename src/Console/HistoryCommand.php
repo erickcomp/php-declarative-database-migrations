@@ -14,18 +14,18 @@ use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 
 #[AsCommand(name: 'history', description: 'List the latest applies recorded in the schema state table')]
-final class HistoryCommand extends Command
+final class HistoryCommand extends ConfigurableCommand
 {
     protected function configure(): void
     {
         $this
-            ->addOption('config', 'c', InputOption::VALUE_REQUIRED, 'Configuration file', 'ddm.php')
+            ->addConfigOption()
             ->addOption('limit', 'l', InputOption::VALUE_REQUIRED, 'How many applies to list', '20');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        $file    = ConfigFile::load((string) $input->getOption('config'));
+        $file    = $this->configFile($input);
         $records = (new StateTable($file->connection(), $file->config->stateTable))->history(max(1, (int) $input->getOption('limit')));
 
         if ($records === []) {
