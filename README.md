@@ -4,8 +4,8 @@ Describe the schema you want in PHP or [DBML](docs/dbml.md); the package compare
 shows a reviewable plan and applies it. Built on [Doctrine DBAL 4](https://www.doctrine-project.org/projects/dbal.html),
 tested on MySQL, MariaDB, PostgreSQL, SQLite and SQL Server.
 
-> Status: early development. The API may change until the first stable release.
-> Until then the package is not on Packagist; install it from GitHub (see below).
+> Stable since 1.0.0 and versioned with [Semantic Versioning](https://semver.org);
+> see [Backward compatibility](#backward-compatibility) for what that covers.
 
 - **Nothing is dropped by omission.** A column or table that disappears from the definition is
   only reported. Removing it takes an explicit `dropColumn()` / `dropTable()`, and destructive
@@ -29,16 +29,13 @@ PHP 8.4+, Doctrine DBAL 4.3+ and the PDO driver of your database.
 
 ## Installation
 
-```json
-{
-    "repositories": [
-        { "type": "vcs", "url": "https://github.com/erickcomp/php-declarative-database-migrations" }
-    ],
-    "require": {
-        "erickcomp/php-declarative-database-migrations": "dev-master"
-    }
-}
+```bash
+composer require erickcomp/php-declarative-database-migrations
 ```
+
+Laravel and CodeIgniter 3 projects install their adapter instead, which pulls this package:
+[Laravel bridge](https://github.com/erickcomp/laravel-declarative-database-migrations),
+[CodeIgniter 3 adapter](https://github.com/erickcomp/codeigniter3-declarative-database-migrations).
 
 ## Defining the schema
 
@@ -557,6 +554,7 @@ a failure continues from where the database stands. See [State table and apply l
 ```bash
 composer install
 vendor/bin/phpunit                                         # SQLite in memory
+phpstan analyse                                            # static analysis (phpstan.neon.dist)
 
 docker compose up -d mysql
 DDM_TEST_DATABASE_URL=mysql://root:secret@127.0.0.1:3306/ddm php tests/wait-for-database.php
@@ -565,6 +563,27 @@ DDM_TEST_DATABASE_URL=mysql://root:secret@127.0.0.1:3306/ddm vendor/bin/phpunit
 
 `docker-compose.yml` lists the URLs for MariaDB, PostgreSQL and SQL Server.
 The main property every integration test checks: right after `apply`, a new plan is empty.
+
+## Backward compatibility
+
+From 1.0.0 on, a breaking change to any of the following only ships in a new major version:
+
+- the definition API: `Database`, `Table`, `Column`, `SplitTable`, `Evolve`, `Sql` and the rest of
+  the `Definition` namespace, as used in definition files;
+- the DBML dialect, including the `/* @ddm */` blocks ([docs/dbml.md](docs/dbml.md));
+- data patches: `DataPatch`, `PatchPhase`;
+- configuration keys and their defaults;
+- the CLI: command names, options, arguments and exit codes;
+- the PHP entry points described in [Using it from PHP](#using-it-from-php): `Config`,
+  `ConfigFile`, `DefinitionLoader`, `Migrator`, `Planner`, `Plan`, `Step`, `SavedPlan`,
+  `Executor`, `SplitTables`, `DefinitionGenerator` and the console command classes, plus the
+  exceptions they throw;
+- the tables the package writes (`ddm_schema_state`, `ddm_data_patches`): a minor version that
+  changes their layout updates existing tables by itself.
+
+Not covered: classes and methods marked `@internal`, the exact SQL and wording of plan output,
+and the generated definitions of `schema-from-db` (they may get better, and change, in minor
+versions). A minor version may add methods to the definition classes, so do not extend them.
 
 ## Roadmap
 

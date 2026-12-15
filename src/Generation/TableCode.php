@@ -8,6 +8,8 @@ use ErickComp\DeclarativeDatabaseMigrations\Definition\Table;
 
 /**
  * The statements that declare one table (or a split table template), as written by {@see TableWriter}.
+ *
+ * @internal
  */
 final readonly class TableCode
 {

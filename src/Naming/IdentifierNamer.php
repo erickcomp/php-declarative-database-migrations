@@ -10,6 +10,8 @@ namespace ErickComp\DeclarativeDatabaseMigrations\Naming;
  * databases created by Laravel migrations compare equal. Names always start with the
  * table name, which keeps them unique per table instance (log_2026_..., log_2027_...)
  * on databases where index names are schema-wide (PostgreSQL, SQLite, SQL Server).
+ *
+ * @internal
  */
 final readonly class IdentifierNamer
 {

@@ -10,6 +10,7 @@ namespace ErickComp\DeclarativeDatabaseMigrations\Definition;
  */
 final readonly class Evolve
 {
+    /** @param 'all'|'none'|'current'|'since' $mode */
     private function __construct(
         private string $mode,
         private ?string $since = null,

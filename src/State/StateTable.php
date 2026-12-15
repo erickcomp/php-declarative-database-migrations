@@ -236,7 +236,7 @@ final class StateTable
         );
     }
 
-    private static function appliedBy(): ?string
+    private static function appliedBy(): string
     {
         $user = get_current_user();
         $host = gethostname();

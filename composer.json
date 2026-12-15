@@ -3,7 +3,29 @@
     "description": "Declarative database migrations for PHP 8.4+ on top of Doctrine DBAL: describe the schema you want, review the plan, apply it. MySQL, MariaDB, PostgreSQL, SQLite and SQL Server.",
     "type": "library",
     "license": "MIT",
-    "keywords": ["database", "migrations", "schema", "declarative", "doctrine", "dbal", "mysql", "mariadb", "postgresql", "sqlite", "sqlserver"],
+    "keywords": [
+        "database",
+        "migrations",
+        "schema",
+        "declarative",
+        "doctrine",
+        "dbal",
+        "mysql",
+        "mariadb",
+        "postgresql",
+        "sqlite",
+        "sqlserver"
+    ],
+    "homepage": "https://github.com/erickcomp/php-declarative-database-migrations",
+    "authors": [
+        {
+            "name": "Erick de Azevedo Lima"
+        }
+    ],
+    "support": {
+        "issues": "https://github.com/erickcomp/php-declarative-database-migrations/issues",
+        "source": "https://github.com/erickcomp/php-declarative-database-migrations"
+    },
     "require": {
         "php": ">=8.4",
         "doctrine/dbal": "^4.3",
@@ -22,7 +44,9 @@
             "ErickComp\\DeclarativeDatabaseMigrations\\Tests\\": "tests/"
         }
     },
-    "bin": ["bin/ddm"],
+    "bin": [
+        "bin/ddm"
+    ],
     "config": {
         "sort-packages": true
     },

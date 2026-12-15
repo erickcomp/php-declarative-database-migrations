@@ -22,6 +22,8 @@ use RuntimeException;
  *  - SQL Server: sp_getapplock with a session owner (per database);
  *  - SQLite: flock() on "<database file>.ddm-lock"; nothing for in-memory databases,
  *    which only one connection can see anyway.
+ *
+ * @internal
  */
 final class ApplyLock
 {

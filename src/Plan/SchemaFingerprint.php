@@ -12,6 +12,8 @@ use ErickComp\DeclarativeDatabaseMigrations\Dbal\Names;
  * A hash of the introspected structure of the tables the package manages: columns,
  * indexes and foreign keys. Ignored tables and columns are left out, so changes to them
  * do not make a saved plan stale. Data is not part of it.
+ *
+ * @internal
  */
 final class SchemaFingerprint
 {

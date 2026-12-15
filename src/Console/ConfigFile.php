@@ -107,7 +107,6 @@ final readonly class ConfigFile
             ]))->parse($url), ...$params];
         }
 
-        /** @phpstan-ignore argument.type */
         return DriverManager::getConnection($params);
     }
 }

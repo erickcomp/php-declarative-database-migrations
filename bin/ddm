@@ -12,6 +12,7 @@ use ErickComp\DeclarativeDatabaseMigrations\Console\SchemaFromDbCommand;
 use ErickComp\DeclarativeDatabaseMigrations\Console\SplitTablesCreateCommand;
 use ErickComp\DeclarativeDatabaseMigrations\Console\SplitTablesDropCommand;
 use ErickComp\DeclarativeDatabaseMigrations\Console\SplitTablesListCommand;
+use Composer\InstalledVersions;
 use Symfony\Component\Console\Application;
 
 foreach ([__DIR__ . '/../../../autoload.php', __DIR__ . '/../vendor/autoload.php'] as $autoload) {
@@ -21,7 +22,8 @@ foreach ([__DIR__ . '/../../../autoload.php', __DIR__ . '/../vendor/autoload.php
     }
 }
 
-$application = new Application('Declarative Database Migrations');
+$version     = InstalledVersions::getPrettyVersion('erickcomp/php-declarative-database-migrations') ?? 'unknown';
+$application = new Application('Declarative Database Migrations', $version);
 $application->addCommands([new PlanCommand(), new ApplyCommand(), new HistoryCommand(), new SchemaFromDbCommand(),
     new PatchesCommand(), new PatchesMarkAppliedCommand(), new SplitTablesCreateCommand(), new SplitTablesDropCommand(),
     new SplitTablesListCommand()]);

@@ -18,6 +18,8 @@ use ErickComp\DeclarativeDatabaseMigrations\SplitTables\InstanceStatus;
 /**
  * Plans for the split-tables commands: create the instances that must exist (and nothing
  * else), drop old instances, and the status of every instance.
+ *
+ * @internal
  */
 final class SplitTablePlanner
 {

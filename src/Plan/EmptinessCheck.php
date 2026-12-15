@@ -10,6 +10,8 @@ use Doctrine\DBAL\Connection;
  * The check of a drop declared with requireEmpty: true. $sql counts what would be lost
  * (rows of the table, or non-null values of the column); apply runs it right before the
  * DROP and stops when the count is not zero.
+ *
+ * @internal
  */
 final readonly class EmptinessCheck
 {

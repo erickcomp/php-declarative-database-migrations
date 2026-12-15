@@ -14,6 +14,8 @@ use Doctrine\DBAL\Schema\Table;
 /**
  * Plain-string names of DBAL objects, through the non-deprecated DBAL 4.x accessors.
  * Kept in one place so that DBAL 5 changes touch one file.
+ *
+ * @internal
  */
 final class Names
 {

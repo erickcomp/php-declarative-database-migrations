@@ -16,6 +16,8 @@ use SplFileInfo;
  * Loads data patch files: PHP files that return a {@see DataPatch} instance or the name of a
  * DataPatch class. The file name without ".php" is the id of the patch, so it must be unique
  * across all the paths.
+ *
+ * @internal
  */
 final readonly class DataPatchLoader
 {

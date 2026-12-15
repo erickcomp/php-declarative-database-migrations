@@ -11,6 +11,8 @@ use ErickComp\DeclarativeDatabaseMigrations\Plan\Step;
  * Turns the data patches that were not applied yet into plan steps, in phase order, with
  * dependencies first and then by id. Each step runs the patch and records it in the data
  * patches table in the same transaction.
+ *
+ * @internal
  */
 final readonly class DataPatchPlanner
 {

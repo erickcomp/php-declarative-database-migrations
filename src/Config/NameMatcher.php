@@ -9,6 +9,8 @@ use ErickComp\DeclarativeDatabaseMigrations\Definition\DefinitionException;
 /**
  * Matches table names ("migrations", "telescope_*", "/^tmp_\d+$/") and column names
  * written as "table.column" ("users.legacy_*").
+ *
+ * @internal
  */
 final readonly class NameMatcher
 {

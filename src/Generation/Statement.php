@@ -8,6 +8,8 @@ namespace ErickComp\DeclarativeDatabaseMigrations\Generation;
  * One line of a generated definition: a chain of method calls on a variable, such as
  * $t->string('email', 190)->unique(). The same chain is rendered as PHP code and applied
  * to definition objects, so that what the generator checks is exactly what it writes.
+ *
+ * @internal
  */
 final readonly class Statement
 {

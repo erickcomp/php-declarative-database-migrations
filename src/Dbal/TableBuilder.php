@@ -24,6 +24,8 @@ use ErickComp\DeclarativeDatabaseMigrations\Naming\IdentifierNamer;
 
 /**
  * Turns a declared {@see Table} into Doctrine DBAL objects for one platform.
+ *
+ * @internal
  */
 final readonly class TableBuilder
 {

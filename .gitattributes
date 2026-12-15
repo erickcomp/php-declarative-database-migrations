@@ -1,0 +1,8 @@
+# Left out of the package that Composer downloads (dist).
+/.github            export-ignore
+/tests              export-ignore
+/.gitattributes     export-ignore
+/.gitignore         export-ignore
+/docker-compose.yml export-ignore
+/phpstan.neon.dist  export-ignore
+/phpunit.xml.dist   export-ignore

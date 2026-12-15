@@ -253,11 +253,13 @@ final class Database
         foreach ($this->tables as $table) {
             $table->validate();
 
-            if ($this->splitTableOf($table->name) !== null) {
+            $splitTable = $this->splitTableOf($table->name);
+
+            if ($splitTable !== null) {
                 throw new DefinitionException(sprintf(
                     'Table "%s" matches the pattern of split table "%s"; declare it in only one place.',
                     $table->name,
-                    $this->splitTableOf($table->name)?->name,
+                    $splitTable->name,
                 ));
             }
         }

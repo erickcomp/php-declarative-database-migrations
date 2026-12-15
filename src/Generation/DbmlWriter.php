@@ -13,6 +13,8 @@ use ErickComp\DeclarativeDatabaseMigrations\Definition\SplitTable;
 /**
  * Writes a {@see Database} as one DBML file: the diagram first, then an @ddm block with what
  * DBML cannot say (split tables, platform options, charset and collation, fulltext indexes).
+ *
+ * @internal
  */
 final class DbmlWriter
 {

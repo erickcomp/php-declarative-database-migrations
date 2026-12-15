@@ -17,6 +17,8 @@ use ErickComp\DeclarativeDatabaseMigrations\Definition\Period;
  * The newest instance gives the template, since by default only the current period and the
  * following ones evolve. Instances that differ from it are frozen, so the plan leaves them
  * alone and does not report them.
+ *
+ * @internal
  */
 final readonly class SplitTableDetector
 {
@@ -115,8 +117,8 @@ final readonly class SplitTableDetector
             return null;
         }
 
-        $prefix = $m[1] ?? '';
-        $suffix = $segment === '{year}_{month}' ? ($m[4] ?? '') : ($m[3] ?? '');
+        $prefix = $m[1];
+        $suffix = $segment === '{year}_{month}' ? $m[4] : $m[3];
 
         if ($prefix === '' && $suffix === '') {
             return null;

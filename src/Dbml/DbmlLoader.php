@@ -684,7 +684,7 @@ final class DbmlLoader
             foreach ($settings->items as $setting) {
                 match ($setting->name) {
                     'name'         => null,
-                    'ensure_ahead' => $splitTable->ensureAhead((int) ($setting->value?->text ?? 1)),
+                    'ensure_ahead' => $splitTable->ensureAhead((int) ($setting->value->text ?? 1)),
                     'evolve'       => $splitTable->evolve($this->evolve($setting)),
                     'freeze'       => $splitTable->freeze(self::list($this->requireString($setting))),
                     'instances'    => $splitTable->instances($this->callable($setting, 'instances')),
@@ -699,7 +699,7 @@ final class DbmlLoader
 
     private function evolve(Setting $setting): Evolve
     {
-        $text = strtolower(trim($setting->value?->text ?? ''));
+        $text = strtolower(trim($setting->value->text ?? ''));
 
         return match (true) {
             $text === 'current_onward'                              => Evolve::currentOnward(),

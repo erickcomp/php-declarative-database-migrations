@@ -26,6 +26,8 @@ use ErickComp\DeclarativeDatabaseMigrations\Dbml\Ast\Value;
  * Supported: Table (schema, alias, settings, columns, indexes, Note, ~partials), TablePartial,
  * Ref (short, long, inline, composite), Enum. Project, TableGroup and sticky notes are skipped.
  * records blocks are kept only as a flag, so that the mapper can refuse data.
+ *
+ * @internal
  */
 final class Parser
 {

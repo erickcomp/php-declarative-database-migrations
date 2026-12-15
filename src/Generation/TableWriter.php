@@ -26,6 +26,8 @@ use Throwable;
  * live column: shortcuts first (id(), string(), timestamps()...), the explicit
  * column($name, $type) form with every attribute last. Index and foreign key names are left
  * out when they follow the naming convention, so that the definition stays portable.
+ *
+ * @internal
  */
 final readonly class TableWriter
 {
