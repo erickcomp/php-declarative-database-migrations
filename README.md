@@ -522,6 +522,27 @@ foreach ($result->files as $name => $code) {
 
 `Planner` and `Executor` are still available on their own, without lock or state table.
 
+### Commands in your own console application
+
+The CLI commands read `ddm.php` by default. A framework adapter can give them its own
+configuration instead: pass a loader, and the name users type, to each command. The `--config`
+option is then left out.
+
+```php
+use ErickComp\DeclarativeDatabaseMigrations\Console\{ConfigFile, PlanCommand, ApplyCommand};
+use Symfony\Component\Console\Application;
+use Symfony\Component\Console\Input\InputInterface;
+
+$loader = static fn (InputInterface $input): ConfigFile => ConfigFile::fromArray([
+    'connection' => ['url' => 'mysql://app:secret@127.0.0.1/app'],
+    'paths'      => ['database/schema'],               // relative to the base directory below
+], __DIR__, 'my-app configuration');
+
+$application = new Application('my-app');
+$application->addCommands([new PlanCommand($loader, 'my-app'), new ApplyCommand($loader, 'my-app')]);
+$application->run();
+```
+
 ## How apply runs
 
 Steps run in phases: data patches before the schema, renames, new tables, additive changes,

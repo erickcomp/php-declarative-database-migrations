@@ -15,14 +15,14 @@ use Symfony\Component\Console\Output\ConsoleOutputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 
 #[AsCommand(name: 'plan', description: 'Show what apply would change, without changing anything')]
-final class PlanCommand extends Command
+final class PlanCommand extends ConfigurableCommand
 {
     public const int EXIT_CHANGES = 2;
 
     protected function configure(): void
     {
         $this
-            ->addOption('config', 'c', InputOption::VALUE_REQUIRED, 'Configuration file', 'ddm.php')
+            ->addConfigOption()
             ->addOption('sql', null, InputOption::VALUE_NONE, 'Print only the SQL statements')
             ->addOption('out', 'o', InputOption::VALUE_REQUIRED, 'Save the plan to this file (JSON), to run it later with "apply <file>"')
             ->addOption('exit-code', null, InputOption::VALUE_NONE, 'Exit with 2 when the plan is not empty (for CI)');
@@ -30,7 +30,7 @@ final class PlanCommand extends Command
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        $file       = ConfigFile::load((string) $input->getOption('config'));
+        $file       = $this->configFile($input);
         $loader     = DefinitionLoader::for($file->config);
         $database   = $loader->load($file->config->paths);
         $connection = $file->connection();
@@ -43,7 +43,7 @@ final class PlanCommand extends Command
         if (is_string($out) && $out !== '') {
             SavedPlan::fromPlan($plan, $connection, $loader->fingerprint($file->config->paths))->write($out);
             $messages = $output instanceof ConsoleOutputInterface ? $output->getErrorOutput() : $output;
-            $messages->writeln(sprintf('<info>Plan saved to %s.</info> Apply it with: ddm apply %s', $out, $out));
+            $messages->writeln(sprintf('<info>Plan saved to %s.</info> Apply it with: %s apply %s', $out, $this->binary, $out));
         }
 
         return $input->getOption('exit-code') && ! $plan->isEmpty() ? self::EXIT_CHANGES : Command::SUCCESS;

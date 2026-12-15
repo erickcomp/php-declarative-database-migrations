@@ -18,7 +18,7 @@ use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Question\ConfirmationQuestion;
 
 #[AsCommand(name: 'split-tables:drop', description: 'Drop old tables of a split table, such as log_2019 (destructive)')]
-final class SplitTablesDropCommand extends Command
+final class SplitTablesDropCommand extends ConfigurableCommand
 {
     protected function configure(): void
     {
@@ -26,13 +26,13 @@ final class SplitTablesDropCommand extends Command
             ->addArgument('split-table', InputArgument::REQUIRED, 'Split table, by name or pattern')
             ->addArgument('keys', InputArgument::IS_ARRAY | InputArgument::OPTIONAL, 'Instances to drop, such as 2019 2020')
             ->addOption('before', null, InputOption::VALUE_REQUIRED, 'Drop every instance older than this one, such as 2022')
-            ->addOption('config', 'c', InputOption::VALUE_REQUIRED, 'Configuration file', 'ddm.php')
+            ->addConfigOption()
             ->addOption('force', 'f', InputOption::VALUE_NONE, 'Do not ask for confirmation');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        $file     = ConfigFile::load((string) $input->getOption('config'));
+        $file     = $this->configFile($input);
         $loader   = DefinitionLoader::for($file->config);
         $database = $loader->load($file->config->paths);
         $migrator = new Migrator($file->connection(), $file->config);

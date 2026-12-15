@@ -14,18 +14,18 @@ use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 
 #[AsCommand(name: 'patches:mark-applied', description: 'Record data patches as applied without running them (changes already made by hand)')]
-final class PatchesMarkAppliedCommand extends Command
+final class PatchesMarkAppliedCommand extends ConfigurableCommand
 {
     protected function configure(): void
     {
         $this
             ->addArgument('patches', InputArgument::REQUIRED | InputArgument::IS_ARRAY, 'Ids of the patches (file names without .php)')
-            ->addOption('config', 'c', InputOption::VALUE_REQUIRED, 'Configuration file', 'ddm.php');
+            ->addConfigOption();
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        $file     = ConfigFile::load((string) $input->getOption('config'));
+        $file     = $this->configFile($input);
         $database = DefinitionLoader::for($file->config)->load($file->config->paths);
         /** @var list<string> $ids */
         $ids    = array_values((array) $input->getArgument('patches'));

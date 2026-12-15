@@ -15,16 +15,16 @@ use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 
 #[AsCommand(name: 'patches', description: 'List the data patches: pending, applied, marked as applied, or changed since')]
-final class PatchesCommand extends Command
+final class PatchesCommand extends ConfigurableCommand
 {
     protected function configure(): void
     {
-        $this->addOption('config', 'c', InputOption::VALUE_REQUIRED, 'Configuration file', 'ddm.php');
+        $this->addConfigOption();
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        $file     = ConfigFile::load((string) $input->getOption('config'));
+        $file     = $this->configFile($input);
         $database = DefinitionLoader::for($file->config)->load($file->config->paths);
         $status   = (new Migrator($file->connection(), $file->config))->patchStatus($database);
 

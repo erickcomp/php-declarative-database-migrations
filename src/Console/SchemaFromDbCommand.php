@@ -15,12 +15,12 @@ use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 
 #[AsCommand(name: 'schema-from-db', description: 'Write definition files from the existing database, suggesting split tables')]
-final class SchemaFromDbCommand extends Command
+final class SchemaFromDbCommand extends ConfigurableCommand
 {
     protected function configure(): void
     {
         $this
-            ->addOption('config', 'c', InputOption::VALUE_REQUIRED, 'Configuration file', 'ddm.php')
+            ->addConfigOption()
             ->addOption('out', 'o', InputOption::VALUE_REQUIRED, 'Directory to write to (default: the first of "paths")')
             ->addOption('tables', 't', InputOption::VALUE_REQUIRED, 'Only these tables, comma-separated: names, globs or /regex/')
             ->addOption('split-table', 's', InputOption::VALUE_REQUIRED | InputOption::VALUE_IS_ARRAY, 'Split table pattern to use, such as log_{year}, instead of guessing')
@@ -32,7 +32,7 @@ final class SchemaFromDbCommand extends Command
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        $file       = ConfigFile::load((string) $input->getOption('config'));
+        $file       = $this->configFile($input);
         $connection = $file->connection();
         $out        = $input->getOption('out');
         $format     = (string) $input->getOption('format');

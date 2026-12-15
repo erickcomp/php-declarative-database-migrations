@@ -16,20 +16,20 @@ use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 
 #[AsCommand(name: 'split-tables:create', description: 'Create the missing tables of split tables (such as next year\'s log_2027); never alters nor drops anything')]
-final class SplitTablesCreateCommand extends Command
+final class SplitTablesCreateCommand extends ConfigurableCommand
 {
     protected function configure(): void
     {
         $this
             ->addArgument('split-tables', InputArgument::IS_ARRAY | InputArgument::OPTIONAL, 'Split tables, by name or pattern (default: all)')
-            ->addOption('config', 'c', InputOption::VALUE_REQUIRED, 'Configuration file', 'ddm.php')
+            ->addConfigOption()
             ->addOption('ahead', null, InputOption::VALUE_REQUIRED, 'Periods ahead to create this time, instead of ensureAhead()')
             ->addOption('dry-run', null, InputOption::VALUE_NONE, 'Show the tables that would be created');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        $file     = ConfigFile::load((string) $input->getOption('config'));
+        $file     = $this->configFile($input);
         $loader   = DefinitionLoader::for($file->config);
         $database = $loader->load($file->config->paths);
         $migrator = new Migrator($file->connection(), $file->config);
